@@ -1371,6 +1371,8 @@ struct ControlsState {
   uint32_t ignore = 0;      // buttons held when the wait began, until let go
   int first = -1;           // a pair's first button, held
   bool letGo = false;       // after a button was taken: nothing until all are let go
+  bool refusedNote = false;  // Interact's button refused: the note, a while
+  std::chrono::steady_clock::time_point refused;
   std::chrono::steady_clock::time_point since, firstAt;
 };
 ControlsState g_controls;
@@ -1440,9 +1442,12 @@ void ShowControls(bool focused, uint32_t layer = 0) {
       put(kCellX[column], y, std::move(text), fixed ? kFixed : on ? 1.0f : lit ? kRowLit : kDim);
     }
   }
+  bool note = c.refusedNote && !c.capture &&
+              std::chrono::steady_clock::now() - c.refused < std::chrono::seconds(4);
   if (focused) {
     put(kNameX, kHelpY,
-        c.capture == 1   ? u"Press a key or mouse button (Esc leaves it)"
+        note ? u"Interact needs a button of its own: move it to another one first"
+        : c.capture == 1   ? u"Press a key or mouse button (Esc leaves it)"
         : c.capture == 2 ? (rebind::PadPairs(c.row) ? u"Press a button, or two together"
                                                     : u"Press the controller's button")
         : c.row == rebind::kActions ? u"@[pad:Rd] Every action as it was"
@@ -1501,7 +1506,11 @@ bool RunControls(PPCContext& ctx, uint8_t* base) {
       done = true, binding = c.first;  // let go, or held a while, alone
     }
     if (done) {
-      play(rebind::SetPad(c.row, binding) ? 3 : 2);
+      bool set = rebind::SetPad(c.row, binding);
+      play(set ? 3 : 2);
+      if (!set) {
+        c.refused = Clock::now(), c.refusedNote = true;
+      }
       c.capture = 0;
       c.letGo = true;
     } else if (c.first < 0 && Clock::now() - c.since > std::chrono::seconds(5)) {
@@ -1583,6 +1592,7 @@ bool RunControls(PPCContext& ctx, uint8_t* base) {
       play(3);
     } else if (!rebind::PadFixed(c.row)) {
       c.capture = 2, c.ignore = held, c.first = -1, c.since = Clock::now();
+      c.refusedNote = false;
       play(3);
     }
   } else if (clear) {
@@ -1591,12 +1601,17 @@ bool RunControls(PPCContext& ctx, uint8_t* base) {
     } else {
       if (!rebind::SetPad(c.row, rebind::kNone)) {
         play(2);
+        c.refused = Clock::now(), c.refusedNote = true;
         return false;
       }
     }
     play(3);
   } else if (CallGuest(ctx, base, __imp__sub_823E43B0, {kPadState})) {
-    play(rebind::Default(c.row) ? 3 : 2);
+    bool set = rebind::Default(c.row);
+    play(set ? 3 : 2);
+    if (!set) {
+      c.refused = Clock::now(), c.refusedNote = true;
+    }
   }
   return false;
 }

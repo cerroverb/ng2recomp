@@ -13,18 +13,17 @@
 // stage starts (sub_823ABB68). The menus read the buttons themselves, so
 // Confirm and Back stay A and B.
 //
-// With every binding here at its default the game's layout is left alone.
-// Otherwise the slots are written from these before each input update, with
-// the cached masks: an action on its button's slot, Wind Run and Ninpo on a
-// button's slot too or, bound to two buttons, on the first two pair slots.
-// Those slots' bits are the game's for A+X and B+Y, made by the character's
-// input (sub_823B7470(input, pad record, wanted pair): into the buttons
-// pressed, +16, when both of a pair are pressed within two frames, or one
-// while the other is held for the pair asked for); for the player's pads
-// they are made here instead, from the two buttons bound. The game's prompts
-// follow the slots; the pair slots' two letters (0x83AB3618: slot, index,
-// letter) are written with them.
-//
+// The slots stay the game's own layout (as its Controller Settings make
+// them); the controller is remapped instead, each read in play (Remap, as
+// NGB does): a button bound to an action presses the action's buttons in
+// that layout, so Wind Run on RB presses X + A, and every move the game reads
+// those buttons for (Guillotine Throw, #176) follows. Two buttons bound
+// together press the action's while both are held. The menus, and play
+// while the bindings are the layout's, get the controller as it is. The
+// prompts follow the bindings: each slot's letters (0x83AB3618: 12-byte
+// entries, slot, index, a UTF-16 letter; one for each button's slot, two
+// for each pair's) are written with them.
+
 // The keyboard: each action's two keys press the controller button(s) it is
 // bound to, through the SDK's keyboard pad (keybind_*: keys for each
 // button), whose lists are made from these once any differs from its
@@ -35,7 +34,9 @@
 #include "rebind.h"
 
 #include <cstdlib>
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -45,11 +46,15 @@
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
+#include <rex/logging.h>
+#include <rex/input/input_system.h>
+#include <rex/runtime.h>
 #include <rex/ui/keybinds.h>
 #include <rex/ui/window.h>
 #include <rex/ui/window_listener.h>
 
 #include "gpu/guest.h"
+#include "menu_mouse.h"
 
 // A controller binding as rebind.h has it: -1 none, 0-7 a button (A, B, X,
 // Y, LB, RB, LT, RT), 0x100 | first << 4 | second two together.
@@ -99,10 +104,10 @@ constexpr uint32_t kCached = 0x84F12720, kCachedSize = 96, kPlayers = 4;
 constexpr uint32_t kLayouts = 0x83B00C70, kShoulderLayouts = 0x83B00CD0, kLayoutSize = 48;
 constexpr uint32_t kLayoutType = 56, kShoulderType = 57;  // in the profile
 // The players' pad records (68 bytes each), then the merged one.
-constexpr uint32_t kPadRecords = 0x83C07FF0, kPadRecordSize = 68, kMergedPad = 0x83C08100;
+constexpr uint32_t kPadRecords = 0x83C07FF0, kPadRecordSize = 68;
 // The prompts' letters for the first two pair slots: 12-byte entries (slot,
 // index, a UTF-16 letter), X A for slot 8 and Y B for 9.
-constexpr uint32_t kPairLetters = 0x83AB3618 + 12 * 8, kLetter = 8;
+constexpr uint32_t kLetters = 0x83AB3618, kLetter = 8;
 constexpr char16_t kButtonLetters[] = {u'A', u'B', u'X', u'Y', u'l', u'r', u'L', u'R'};
 
 // The game's action ids (0: one of ours only, with no slot).
@@ -212,10 +217,6 @@ void Store16(uint32_t address, uint16_t value) {
   std::memcpy(ng2::guest::Virtual(address), &value, 2);
 }
 
-// The pair slots' two buttons while the slots are ours (masks; 0: none):
-// slot 8 Wind Run's, slot 9 Ninpo's. Read by the character's input.
-std::atomic<uint32_t> g_pairMasks[2][2] = {};
-std::atomic<bool> g_ours{false};
 
 void AddKeys(std::string& list, const std::string& key) {
   if (!key.empty()) {
@@ -383,6 +384,7 @@ bool PadFixed(int action) {
   return kTable[action].pad == nullptr;
 }
 bool PadPairs(int action) {
+  // (the others' prompts show one button)
   return kTable[action].id == kNinpo || kTable[action].id == kWindRun;
 }
 int Pad(int action) {
@@ -496,15 +498,6 @@ namespace {
 constexpr std::pair<int, int> kBuiltInPairs[4] = {{0, 2}, {1, 3}, {2, 3}, {0, 1}};
 constexpr char16_t kBuiltInLetters[4][2] = {{u'X', u'A'}, {u'Y', u'B'}, {u'X', u'Y'}, {u'A', u'B'}};
 
-int BuiltInPairSlot(int binding) {
-  for (int i = 0; i < 4; i++) {
-    if (binding == Pair(kBuiltInPairs[i].first, kBuiltInPairs[i].second)) {
-      return 8 + i;
-    }
-  }
-  return -1;
-}
-
 // The game's layout for its Button Layout and Shoulder Buttons (14 in its
 // tables: a slot the other table sets).
 void GameLayout(uint8_t type, uint8_t shoulders, uint32_t (&slots)[kSlotCount]) {
@@ -573,6 +566,217 @@ std::atomic<int64_t> g_layoutPageMs{-1000000};
 
 int g_lastLayout = -1;  // the profile's Button Layout and Shoulder Buttons, as last seen
 
+// The controller in play, each read: its buttons go to the actions they are
+// bound to, as the game's layout has those (NGB's xbox_pad_remap). The menus,
+// cutscenes and loading screens get it as it is, and so does play while the
+// bindings are the game's layout. The d-pad, START, BACK and the sticks are
+// always as they are.
+std::atomic<uint32_t> g_gameButtons[kActions] = {};  // the action's game buttons (bit per 0-7)
+std::atomic<int> g_binding[kActions] = {};
+std::atomic<bool> g_identity{true};
+
+// The move list's button pictures (Techniques): sub_836DC4F0 draws an
+// action's by its picture id (1 Quick Attack, 2 Strong Attack, 3 Projectile
+// Weapon, 4 Jump, 5 Wind Run, 6 Center Camera, 7 Block), through a table of
+// the entries of 0x82287A50 (12 bytes: a count, then that many pictures) the
+// game fills with the slots of those actions (sub_836DB730, as it draws the
+// list). With the slots the layout's, the entries here are the bindings':
+// each id's index into 0x82287A50 (0: the game's own).
+constexpr uint32_t kPictureEntries = 0x82287A50, kPictureEntry = 12, kPictureTable = 0x83AB4C98;
+constexpr Id kPictureActions[] = {kNoId, kQuick, kStrong, kProjectile, kJump, kWindRun, kCenterCamera, kBlock};
+constexpr uint32_t kPictures = std::size(kPictureActions);
+std::atomic<uint32_t> g_pictureIndex[kPictures] = {};
+
+constexpr uint16_t kButtonBits[6] = {0x1000, 0x2000, 0x4000, 0x8000, 0x0100, 0x0200};  // A B X Y LB RB
+constexpr int kDown = 40;  // a trigger's value that counts as pressed
+
+// Per user: the pairs' latches, a pair button's time down alone and the end
+// of a tap let go in it; the hold-back of a two-button move's own pair; what
+// closed a menu, still held (bits: 1 A, 2 B, 4 START, 8 BACK).
+struct RemapState {
+  bool latched[kActions];
+  int64_t aloneSince[8], tapUntil[8];
+  int64_t downAt[8];
+  bool was[8], heldBack[8], sent[8];
+  uint8_t menuHeld;
+};
+RemapState g_remap[4] = {};
+
+void ResetRemap(RemapState& s) {
+  uint8_t menuHeld = s.menuHeld;
+  s = {};
+  s.menuHeld = menuHeld;
+}
+
+void Remap(uint32_t user, rex::input::X_INPUT_STATE& state) {
+  if (user >= 4) {
+    return;
+  }
+  RemapState& s = g_remap[user];
+  auto& pad = state.gamepad;
+  uint16_t buttons = pad.buttons;
+  if (ng2::menu_mouse::InMenu()) {
+    ResetRemap(s);
+    s.menuHeld = (buttons & 0x1000 ? 1 : 0) | (buttons & 0x2000 ? 2 : 0) | (buttons & 0x10 ? 4 : 0) |
+                 (buttons & 0x20 ? 8 : 0);
+    return;
+  }
+  if (g_identity.load(std::memory_order_relaxed)) {
+    ResetRemap(s);
+    s.menuHeld = 0;  // (the same button in play: nothing to hold back)
+    return;
+  }
+  // What closed a menu, held as it gives way to play: nothing until let go
+  // (A closing a message and still down would do A's action in play).
+  constexpr uint16_t kMenuBits[4] = {0x1000, 0x2000, 0x10, 0x20};
+  for (int i = 0; i < 4; i++) {
+    if ((s.menuHeld & (1 << i)) && !(buttons & kMenuBits[i])) {
+      s.menuHeld &= ~(1 << i);
+    }
+    if (s.menuHeld & (1 << i)) {
+      buttons &= ~kMenuBits[i];
+    }
+  }
+  int v[8];
+  for (int i = 0; i < 6; i++) {
+    v[i] = buttons & kButtonBits[i] ? 255 : 0;
+  }
+  v[6] = pad.left_trigger, v[7] = pad.right_trigger;
+  int out[8] = {};
+  auto press = [&](int action, int value) {
+    uint32_t game = g_gameButtons[action].load(std::memory_order_relaxed);
+    for (int i = 0; i < 8; i++) {
+      if (game & (1u << i)) {
+        out[i] = std::max(out[i], value);
+      }
+    }
+  };
+  int64_t now = NowMs();
+  // Two buttons held together first: their action. Each one's own action
+  // waits: from the pair's press until both are let go (the second let go
+  // after the first would do its own), and, as a pair's first button goes
+  // down alone, a few frames for the second to join it (let go in them, a
+  // tap: its own action, a moment).
+  bool member[8] = {}, inLatched[8] = {}, quiet[8] = {};
+  int held[8];
+  std::copy(std::begin(v), std::end(v), held);
+  uint32_t single[8] = {};  // each button's own action's game buttons
+  for (int a = 0; a < kActions; a++) {
+    int binding = g_binding[a].load(std::memory_order_relaxed);
+    if (kTable[a].pad && binding != kNone && !IsPair(binding)) {
+      single[binding] |= g_gameButtons[a].load(std::memory_order_relaxed);
+    }
+  }
+  bool natural[kActions] = {};
+  uint32_t own = 0;  // the game pairs of two-button moves done by their own binding
+  for (int a = 0; a < kActions; a++) {
+    int binding = g_binding[a].load(std::memory_order_relaxed);
+    int f = First(binding), b = Second(binding);
+    // (a pair whose two buttons' own actions make its game pair: the game
+    // tells the two apart itself, with no wait, and nothing is held back)
+    natural[a] = kTable[a].pad && IsPair(binding) && single[f] && single[b] &&
+                 (single[f] | single[b]) == g_gameButtons[a].load(std::memory_order_relaxed);
+    if (!kTable[a].pad || !IsPair(binding) || natural[a]) {
+      s.latched[a] = false;
+      continue;
+    }
+    member[f] = member[b] = true;
+    if (held[f] > kDown && held[b] > kDown) {
+      press(a, std::min(held[f], held[b]));
+      own |= g_gameButtons[a].load(std::memory_order_relaxed);
+      s.latched[a] = true;
+    } else if (held[f] <= kDown && held[b] <= kDown) {
+      s.latched[a] = false;
+    }
+    if (s.latched[a]) {
+      inLatched[f] = inLatched[b] = true;
+    }
+  }
+  for (int p = 0; p < 8; p++) {  // then each pair button once (two pairs may share one)
+    if (!member[p]) {
+      continue;
+    }
+    if (inLatched[p]) {
+      quiet[p] = true;
+      s.aloneSince[p] = 0;
+      continue;
+    }
+    // (let go before its own action went out, however short a press the
+    // reads saw: a tap)
+    if (held[p] <= kDown && s.aloneSince[p] && !s.sent[p] && now - s.aloneSince[p] < 250) {
+      s.tapUntil[p] = now + 50;
+    }
+    if (held[p] <= kDown) {
+      s.aloneSince[p] = 0;
+    } else if (!s.aloneSince[p]) {
+      s.aloneSince[p] = now;
+      s.sent[p] = false;
+    }
+    if (s.aloneSince[p] && now - s.aloneSince[p] < 60) {  // 60 ms for the other
+      quiet[p] = true;
+    } else if (s.aloneSince[p]) {
+      s.sent[p] = true;
+    }
+  }
+  for (int p = 0; p < 8; p++) {
+    if (quiet[p]) {
+      v[p] = 0;
+    } else if (s.tapUntil[p] > now && !v[p]) {
+      v[p] = 255;
+    }
+  }
+  for (int a = 0; a < kActions; a++) {
+    int binding = g_binding[a].load(std::memory_order_relaxed);
+    if (kTable[a].pad && binding != kNone && !IsPair(binding) && v[binding]) {
+      press(a, v[binding]);
+      uint32_t game = g_gameButtons[a].load(std::memory_order_relaxed);
+      own |= std::popcount(game) == 2 ? game : 0;
+    }
+  }
+  // A two-button move bound elsewhere: the game's own pair (X + A for Wind
+  // Run) made by two other actions pressed together (within 40 ms of each
+  // other, the game's two frames and a little) would still be it: the one of
+  // the two that went down last waits until it is let go. One pressed while
+  // the other is held longer (an attack in a jump) goes, and so does the
+  // move's own button.
+  for (int i = 0; i < 8; i++) {
+    bool down = out[i] > kDown;
+    if (down && !s.was[i]) {
+      s.downAt[i] = now;
+    }
+    if (!down) {
+      s.heldBack[i] = false;
+    }
+    s.was[i] = down;
+  }
+  for (int a = 0; a < kActions; a++) {
+    uint32_t game = g_gameButtons[a].load(std::memory_order_relaxed);
+    int binding = g_binding[a].load(std::memory_order_relaxed);
+    if (!PadPairs(a) || std::popcount(game) != 2 || s.latched[a] ||
+        (binding != kNone && !IsPair(binding) && v[binding])) {
+      continue;  // (its own one button: the pair is it)
+    }
+    int b0 = std::countr_zero(game), b1 = 31 - std::countl_zero(game);
+    if (natural[a] || out[b0] <= kDown || out[b1] <= kDown || s.heldBack[b0] ||
+        s.heldBack[b1]) {
+      continue;
+    }
+    int64_t gap = std::abs(s.downAt[b0] - s.downAt[b1]);
+    if (gap < 40) {
+      s.heldBack[s.downAt[b0] > s.downAt[b1] ? b0 : b1] = true;
+    }
+  }
+  buttons &= ~(0x1000 | 0x2000 | 0x4000 | 0x8000 | 0x0100 | 0x0200);
+  for (int i = 0; i < 6; i++) {
+    if (out[i] > kDown && (!s.heldBack[i] || (own & (1u << i)))) {
+      buttons |= kButtonBits[i];
+    }
+  }
+  pad.buttons = buttons;
+  pad.left_trigger = uint8_t(s.heldBack[6] && !(own & 0x40) ? 0 : out[6]);
+  pad.right_trigger = uint8_t(s.heldBack[7] && !(own & 0x80) ? 0 : out[7]);
+}
+
 }  // namespace
 
 void GameControllerPage() {
@@ -604,52 +808,85 @@ void ApplyPad() {
   if (profile < 0x40000000u || profile >= 0xA0000000u) {
     return;
   }
-  // The slots from these settings. A pair the game has goes on its slot
-  // (its own input makes its bit); another on slot 8 (Wind Run) or 9
-  // (Ninpo), whichever is free, made here (sub_823B7470's hook) with its
-  // prompt letters.
-  uint32_t slots[kSlotCount] = {};
-  uint32_t pairs[2][2] = {};
-  int custom[2] = {-1, -1};  // the actions on slots 8/9 made here
+  // The game's slots stay its own layout's (custom slots, as 0.9.1 and
+  // before wrote them into profiles, put back): the controller is remapped
+  // instead (Remap, below), so whatever the game reads its buttons for
+  // follows the bindings (#176: Guillotine Throw, A + X, with Wind Run on
+  // one button).
+  uint8_t type = ng2::guest::Virtual(profile)[kLayoutType] & 1;
+  uint8_t shoulders = ng2::guest::Virtual(profile)[kShoulderType] & 3;
+  uint32_t slots[kSlotCount];
+  GameLayout(type, shoulders, slots);
+  auto layoutBindings = LayoutBindings(type, shoulders);
+  bool identity = true;
   for (int a = 0; a < kActions; a++) {
-    int binding = PadOf(a);
-    if (binding == kNone) {
+    uint32_t buttons = 0;
+    for (uint32_t i = 0; kTable[a].pad && i < kSlotCount; i++) {
+      if (slots[i] != kTable[a].id) {
+        continue;
+      }
+      buttons = i < 8 ? 1u << i
+                      : (1u << kBuiltInPairs[i - 8].first) | (1u << kBuiltInPairs[i - 8].second);
+      break;
+    }
+    g_gameButtons[a].store(buttons, std::memory_order_relaxed);
+    g_binding[a].store(PadOf(a), std::memory_order_relaxed);
+    identity &= !kTable[a].pad || PadOf(a) == layoutBindings[a];
+  }
+  g_identity.store(identity, std::memory_order_relaxed);
+  // The prompts' letters: each slot's, the button(s) bound to its action
+  // (the game's while these are its layout). The entries (slot, index, a
+  // letter) are in the game's own order: RB, LB, RT, LT, A, B, X, Y, then
+  // the pairs' two each.
+  for (uint32_t e = 0; e < 16; e++) {
+    uint32_t at = kLetters + 12 * e;
+    uint32_t slot = Load32(at), index = Load32(at + 4);
+    if (slot >= kSlotCount || index > 1) {
       continue;
     }
-    if (!IsPair(binding)) {
-      slots[binding] = kTable[a].id;
-    } else if (int slot = BuiltInPairSlot(binding); slot >= 0) {
-      slots[slot] = kTable[a].id;
+    int binding = kNone;
+    for (int a = 0; !identity && a < kActions; a++) {
+      if (kTable[a].pad && slots[slot] == kTable[a].id) {
+        binding = PadOf(a);
+      }
+    }
+    char16_t letter = slot < 8 ? kButtonLetters[slot] : kBuiltInLetters[slot - 8][index];
+    if (binding != kNone) {
+      letter = kButtonLetters[index && IsPair(binding) ? Second(binding) : First(binding)];
+    }
+    Store16(at + kLetter, letter);
+  }
+  // The move list's pictures: the bindings' (the game's while these are its
+  // layout), in entries of our own the game's table is pointed at.
+  static uint32_t entries = rex::Runtime::instance()->memory()->SystemHeapAlloc(kPictures * kPictureEntry);
+  for (uint32_t id = 1; id < kPictures; id++) {
+    int binding = kNone;
+    for (int a = 0; a < kActions; a++) {
+      if (kTable[a].pad && kTable[a].id == kPictureActions[id]) {
+        binding = PadOf(a);
+      }
+    }
+    uint32_t index = 0;
+    if (!identity && binding != kNone && entries) {
+      auto picture = [](int button) { return Load32(kPictureEntries + kPictureEntry * button + 4); };
+      uint32_t entry = entries + kPictureEntry * id;
+      Store32(entry, IsPair(binding) ? 2 : 1);
+      Store32(entry + 4, picture(First(binding)));
+      Store32(entry + 8, IsPair(binding) ? picture(Second(binding)) : 0);
+      // (kPictureEntries + 12 * index, in 32 bits as the game adds it: the
+      // entry's distance in words over 3, 0xAAAAAAAB being 3's inverse)
+      index = (entry - kPictureEntries) / 4 * 0xAAAAAAABu & 0x3FFFFFFFu;
+    }
+    g_pictureIndex[id].store(index, std::memory_order_relaxed);
+  }
+  static bool filtered = false;
+  if (!filtered) {
+    auto* runtime = rex::Runtime::instance();
+    if (auto* input = runtime ? static_cast<rex::input::InputSystem*>(runtime->input_system()) : nullptr) {
+      input->SetStateFilter(Remap);
+      filtered = true;
     }
   }
-  for (int a = 0; a < kActions; a++) {
-    int binding = PadOf(a);
-    if (!IsPair(binding) || BuiltInPairSlot(binding) >= 0) {
-      continue;
-    }
-    int slot = kTable[a].id == kWindRun ? 8 : 9;
-    if (slots[slot]) {
-      slot = slot == 8 ? 9 : 8;
-    }
-    if (slots[slot]) {
-      continue;  // (both taken by the game's pairs)
-    }
-    slots[slot] = kTable[a].id;
-    custom[slot - 8] = a;
-    pairs[slot - 8][0] = Load32(kMasks + 4 * First(binding));
-    pairs[slot - 8][1] = Load32(kMasks + 4 * Second(binding));
-  }
-  for (uint32_t pair = 0; pair < 2; pair++) {
-    g_pairMasks[pair][0].store(pairs[pair][0]);
-    g_pairMasks[pair][1].store(pairs[pair][1]);
-    // The prompts' two letters for slot 8 + pair: ours, or the game's.
-    int binding = custom[pair] >= 0 ? PadOf(custom[pair]) : kNone;
-    Store16(kPairLetters + 24 * pair + kLetter,
-            binding != kNone ? kButtonLetters[First(binding)] : kBuiltInLetters[pair][0]);
-    Store16(kPairLetters + 24 * pair + 12 + kLetter,
-            binding != kNone ? kButtonLetters[Second(binding)] : kBuiltInLetters[pair][1]);
-  }
-  g_ours.store(custom[0] >= 0 || custom[1] >= 0);
   bool same = true;
   for (uint32_t i = 0; i < kSlotCount; i++) {
     same &= Load32(profile + kSlots + 4 * i) == slots[i];
@@ -674,45 +911,6 @@ void ApplyPad() {
 }
 
 }  // namespace ng2::rebind
-
-// The character's input from a pad record: the pair slots' bits (in the
-// buttons pressed, +16) made from the two buttons bound, for a player's pad
-// while the slots are ours.
-REX_EXTERN(__imp__sub_823B7470);
-REX_HOOK_RAW(sub_823B7470) {
-  using namespace ng2::rebind;
-  uint32_t input = ctx.r3.u32, record = ctx.r4.u32, wanted = ctx.r5.u32;
-  bool pad = record == kMergedPad ||
-             (record >= kPadRecords && record < kPadRecords + kPadRecordSize * kPlayers &&
-              (record - kPadRecords) % kPadRecordSize == 0);
-  if (!g_ours.load() || !pad || !input) {
-    __imp__sub_823B7470(ctx, base);
-    return;
-  }
-  // Only our slots' bits are made here (the game's own pairs, on the other
-  // slots, are its own).
-  constexpr uint32_t kSlotBit[2] = {0x40000000u, 0x80000000u};
-  uint32_t ours = (g_pairMasks[0][0].load() ? kSlotBit[0] : 0) | (g_pairMasks[1][0].load() ? kSlotBit[1] : 0);
-  uint32_t before = Load32(input + 16) & ~ours;  // pressed the frame before
-  __imp__sub_823B7470(ctx, base);
-  uint32_t held = Load32(input + 8);
-  uint32_t pressed = Load32(input + 16) & ~ours;
-  uint32_t lately = pressed | before;
-  uint32_t made = pressed;
-  for (uint32_t pair = 0; pair < 2; pair++) {
-    uint32_t a = g_pairMasks[pair][0].load(), b = g_pairMasks[pair][1].load();
-    if (!a || !b) {
-      continue;
-    }
-    bool together = (lately & a) && (lately & b);
-    bool joined = wanted == kSlotBit[pair] &&
-                  (((held & a) && (pressed & b)) || ((held & b) && (pressed & a)));
-    if (together || joined) {
-      made |= kSlotBit[pair];
-    }
-  }
-  Store32(input + 16, made);
-}
 
 // The game's own "an action's button held" (sub_82411598(action): the
 // profile's slots holding it, each tested in the pad's held buttons; asked
@@ -748,4 +946,22 @@ REX_HOOK_RAW(sub_82411598) {
     isHeld = bits != 0 && (held & bits) == bits;
   }
   ctx.r3.u64 = isHeld ? 1 : 0;
+}
+
+// An action's picture in the move list (r3: its id, above): the bindings'
+// entry while the game's table points to it.
+REX_EXTERN(__imp__sub_836DC4F0);
+REX_HOOK_RAW(sub_836DC4F0) {
+  using namespace ng2::rebind;
+  uint32_t id = ctx.r3.u32;
+  uint32_t index = id < kPictures ? g_pictureIndex[id].load(std::memory_order_relaxed) : 0;
+  if (!index) {
+    __imp__sub_836DC4F0(ctx, base);
+    return;
+  }
+  uint32_t at = kPictureTable + 4 * id;
+  uint32_t game = Load32(at);
+  Store32(at, index);
+  __imp__sub_836DC4F0(ctx, base);
+  Store32(at, game);
 }

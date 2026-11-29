@@ -1181,7 +1181,8 @@ uint64_t g_frameCount = 0;
 uint32_t g_resolutionScale = 2;  // in halves (render_scale x 2)
 // The game's final 1280x720 picture (its 3D scene scaled up, the post effects'
 // last pass and the HUD) at no more than the window shows: the scale that
-// covers the window (Present: g_windowScale), up to the render scale. At 3x on
+// covers the window (Present: g_windowScale) rounded up to a whole one, up to
+// the render scale. At 3x on
 // a 1080p screen it was 3840x2160, drawn and copied out to be shrunk to
 // 1920x1080 (#139: ~1.5 ms a frame on a laptop RTX 4050); at 2x, 2560x1440.
 // NG2_FINAL_FULL_SCALE=1: at the render scale, as before.
@@ -1196,7 +1197,9 @@ uint32_t FinalScaleFor(uint32_t scale) {
     const char* v = std::getenv("NG2_FINAL_FULL_SCALE");
     return (v && *v == '1') || ::ng2::Base720p();
   }();
-  uint32_t window = g_windowScale.load(std::memory_order_relaxed);
+  // (a whole scale: the HUD pictures the game draws unfiltered stay even, a
+  // 1080p window takes 2x and shrinks it, not 1.5x and blocky, #177)
+  uint32_t window = (g_windowScale.load(std::memory_order_relaxed) + 1) & ~1u;
   return full || window == 0 ? scale : std::min(scale, window);
 }
 // MSAA samples for the targets the game multisamples (antialiasing, applied
