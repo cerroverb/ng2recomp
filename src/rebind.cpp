@@ -56,9 +56,10 @@
 #include "gpu/guest.h"
 #include "menu_mouse.h"
 
-// A controller binding as rebind.h has it: -1 none, 0-7 a button (A, B, X,
-// Y, LB, RB, LT, RT), 0x100 | first << 4 | second two together.
-REXCVAR_DEFINE_INT32(pad_jump, 0, "Controls", "Jump's button (-1 none, 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 6 LT, 7 RT)");
+// A controller binding as rebind.h has it: -1 none, 0-9 a button (A, B, X,
+// Y, LB, RB, LT, RT, L3, R3), 0x100 | first << 4 | second two together.
+REXCVAR_DEFINE_INT32(pad_jump, 0, "Controls",
+                     "Jump's button (-1 none, 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 6 LT, 7 RT, 8 L3, 9 R3)");
 REXCVAR_DEFINE_INT32(pad_quick_attack, 2, "Controls", "Quick Attack's button");
 REXCVAR_DEFINE_INT32(pad_strong_attack, 3, "Controls", "Strong Attack's button");
 REXCVAR_DEFINE_INT32(pad_projectile, 1, "Controls", "Projectile Weapon's button");
@@ -108,7 +109,9 @@ constexpr uint32_t kPadRecords = 0x83C07FF0, kPadRecordSize = 68;
 // The prompts' letters for the first two pair slots: 12-byte entries (slot,
 // index, a UTF-16 letter), X A for slot 8 and Y B for 9.
 constexpr uint32_t kLetters = 0x83AB3618, kLetter = 8;
-constexpr char16_t kButtonLetters[] = {u'A', u'B', u'X', u'Y', u'l', u'r', u'L', u'R'};
+// (the button font's: the game's pad tags at 0x83AB3390 map to them, Rd to A;
+// the clicks show the sticks, LS and RS)
+constexpr char16_t kButtonLetters[kButtons] = {u'A', u'B', u'X', u'Y', u'l', u'r', u'L', u'R', u'(', u')'};
 
 // The game's action ids (0: one of ours only, with no slot).
 enum Id : uint32_t {
@@ -188,9 +191,9 @@ int PadOf(int action) {
     return kNone;
   }
   int binding = std::atoi(rex::cvar::GetFlagByName(kTable[action].pad).c_str());
-  bool pair = IsPair(binding) && PadPairs(action) && First(binding) < 8 && Second(binding) < 8 &&
-              First(binding) < Second(binding) && binding < 0x200;
-  return pair || (binding >= 0 && binding < 8) ? binding : kNone;
+  bool pair = IsPair(binding) && PadPairs(action) && First(binding) < kButtons &&
+              Second(binding) < kButtons && First(binding) < Second(binding) && binding < 0x200;
+  return pair || (binding >= 0 && binding < kButtons) ? binding : kNone;
 }
 
 bool AllDefault() {
@@ -244,8 +247,9 @@ void ApplyKeys() {
   made = true;
   static constexpr const char* kButtonBinds[] = {
       "keybind_a", "keybind_b", "keybind_x", "keybind_y", "keybind_left_shoulder",
-      "keybind_right_shoulder", "keybind_left_trigger", "keybind_right_trigger"};
-  std::string lists[8];
+      "keybind_right_shoulder", "keybind_left_trigger", "keybind_right_trigger",
+      "keybind_lstick_press", "keybind_rstick_press"};
+  std::string lists[kButtons];
   AddKeys(lists[0], "Return");  // the menus' Confirm and Back
   AddKeys(lists[1], "Backspace");
   for (int a = 0; a < kActions; a++) {
@@ -267,6 +271,23 @@ void ApplyKeys() {
   }
   for (uint32_t i = 0; i < 8; i++) {
     rex::cvar::SetFlagByName(kButtonBinds[i], lists[i]);
+  }
+  // The sticks' clicks keep their own keys (Z, X: controls.cpp, or the
+  // player's keybind_*) until an action is bound to one, and get them back
+  // when none is.
+  static bool clicksSet[2] = {};
+  static std::string clicksOwn[2];
+  for (uint32_t i = 8; i < kButtons; i++) {
+    if (!lists[i].empty()) {
+      if (!clicksSet[i - 8]) {
+        clicksOwn[i - 8] = rex::cvar::GetFlagByName(kButtonBinds[i]);
+      }
+      rex::cvar::SetFlagByName(kButtonBinds[i], lists[i]);
+      clicksSet[i - 8] = true;
+    } else if (clicksSet[i - 8]) {
+      rex::cvar::SetFlagByName(kButtonBinds[i], clicksOwn[i - 8]);
+      clicksSet[i - 8] = false;
+    }
   }
 }
 
@@ -588,16 +609,18 @@ constexpr uint32_t kPictures = std::size(kPictureActions);
 std::atomic<uint32_t> g_pictureIndex[kPictures] = {};
 
 constexpr uint16_t kButtonBits[6] = {0x1000, 0x2000, 0x4000, 0x8000, 0x0100, 0x0200};  // A B X Y LB RB
+constexpr uint16_t kClickBits[2] = {0x0040, 0x0080};  // L3 R3
 constexpr int kDown = 40;  // a trigger's value that counts as pressed
 
 // Per user: the pairs' latches, a pair button's time down alone and the end
-// of a tap let go in it; the hold-back of a two-button move's own pair; what
-// closed a menu, still held (bits: 1 A, 2 B, 4 START, 8 BACK).
+// of a tap let go in it (the controller's buttons, kButtons); the hold-back of
+// a two-button move's own pair (the game's buttons, 8); what closed a menu,
+// still held (bits: 1 A, 2 B, 4 START, 8 BACK).
 struct RemapState {
   bool latched[kActions];
-  int64_t aloneSince[8], tapUntil[8];
+  int64_t aloneSince[kButtons], tapUntil[kButtons];
   int64_t downAt[8];
-  bool was[8], heldBack[8], sent[8];
+  bool was[8], heldBack[8], sent[kButtons];
   uint8_t menuHeld;
 };
 RemapState g_remap[4] = {};
@@ -637,11 +660,14 @@ void Remap(uint32_t user, rex::input::X_INPUT_STATE& state) {
       buttons &= ~kMenuBits[i];
     }
   }
-  int v[8];
+  // (v: the controller's buttons, out: the game's, which has no clicks)
+  int v[kButtons];
   for (int i = 0; i < 6; i++) {
     v[i] = buttons & kButtonBits[i] ? 255 : 0;
   }
   v[6] = pad.left_trigger, v[7] = pad.right_trigger;
+  v[8] = buttons & kClickBits[0] ? 255 : 0;
+  v[9] = buttons & kClickBits[1] ? 255 : 0;
   int out[8] = {};
   auto press = [&](int action, int value) {
     uint32_t game = g_gameButtons[action].load(std::memory_order_relaxed);
@@ -657,10 +683,10 @@ void Remap(uint32_t user, rex::input::X_INPUT_STATE& state) {
   // after the first would do its own), and, as a pair's first button goes
   // down alone, a few frames for the second to join it (let go in them, a
   // tap: its own action, a moment).
-  bool member[8] = {}, inLatched[8] = {}, quiet[8] = {};
-  int held[8];
+  bool member[kButtons] = {}, inLatched[kButtons] = {}, quiet[kButtons] = {};
+  int held[kButtons];
   std::copy(std::begin(v), std::end(v), held);
-  uint32_t single[8] = {};  // each button's own action's game buttons
+  uint32_t single[kButtons] = {};  // each button's own action's game buttons
   for (int a = 0; a < kActions; a++) {
     int binding = g_binding[a].load(std::memory_order_relaxed);
     if (kTable[a].pad && binding != kNone && !IsPair(binding)) {
@@ -692,7 +718,7 @@ void Remap(uint32_t user, rex::input::X_INPUT_STATE& state) {
       inLatched[f] = inLatched[b] = true;
     }
   }
-  for (int p = 0; p < 8; p++) {  // then each pair button once (two pairs may share one)
+  for (int p = 0; p < kButtons; p++) {  // then each pair button once (two pairs may share one)
     if (!member[p]) {
       continue;
     }
@@ -718,7 +744,7 @@ void Remap(uint32_t user, rex::input::X_INPUT_STATE& state) {
       s.sent[p] = true;
     }
   }
-  for (int p = 0; p < 8; p++) {
+  for (int p = 0; p < kButtons; p++) {
     if (quiet[p]) {
       v[p] = 0;
     } else if (s.tapUntil[p] > now && !v[p]) {
@@ -767,6 +793,18 @@ void Remap(uint32_t user, rex::input::X_INPUT_STATE& state) {
     }
   }
   buttons &= ~(0x1000 | 0x2000 | 0x4000 | 0x8000 | 0x0100 | 0x0200);
+  // A click bound to an action is only that action's (the game's play reads
+  // no clicks: kept out in case something does).
+  for (int a = 0; a < kActions; a++) {
+    int binding = g_binding[a].load(std::memory_order_relaxed);
+    if (kTable[a].pad && binding != kNone) {
+      for (int button : {First(binding), IsPair(binding) ? Second(binding) : -1}) {
+        if (button >= 8) {
+          buttons &= ~kClickBits[button - 8];
+        }
+      }
+    }
+  }
   for (int i = 0; i < 6; i++) {
     if (out[i] > kDown && (!s.heldBack[i] || (own & (1u << i)))) {
       buttons |= kButtonBits[i];
@@ -851,8 +889,9 @@ void ApplyPad() {
       }
     }
     char16_t letter = slot < 8 ? kButtonLetters[slot] : kBuiltInLetters[slot - 8][index];
-    if (binding != kNone) {
-      letter = kButtonLetters[index && IsPair(binding) ? Second(binding) : First(binding)];
+    int button = binding == kNone ? -1 : index && IsPair(binding) ? Second(binding) : First(binding);
+    if (button >= 0) {
+      letter = kButtonLetters[button];
     }
     Store16(at + kLetter, letter);
   }
@@ -868,7 +907,11 @@ void ApplyPad() {
     }
     uint32_t index = 0;
     if (!identity && binding != kNone && entries) {
-      auto picture = [](int button) { return Load32(kPictureEntries + kPictureEntry * button + 4); };
+      // (a button's picture, from the game's entry for its slot; the clicks'
+      // are the sticks', 8 and 9, which no entry has)
+      auto picture = [](int button) {
+        return button < 8 ? Load32(kPictureEntries + kPictureEntry * button + 4) : uint32_t(button);
+      };
       uint32_t entry = entries + kPictureEntry * id;
       Store32(entry, IsPair(binding) ? 2 : 1);
       Store32(entry + 4, picture(First(binding)));

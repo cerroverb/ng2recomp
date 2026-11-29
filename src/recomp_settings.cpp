@@ -1359,11 +1359,15 @@ namespace {
 // button (two together for Ninpo and Wind Run); X (Delete) clears it, Y gives the
 // row its defaults.
 constexpr uint32_t kMergedPad = 0x83C08100;  // the pads' buttons: +0 held, +8 pressed
-constexpr uint32_t kButtonMasks[8] = {0x10, 0x20, 0x40, 0x80, 0x1000, 0x2000, 0x4000, 0x8000};
+// (the clicks: the game's 0x400 and 0x800, which its own play never reads)
+constexpr uint32_t kButtonMasks[ng2::rebind::kButtons] = {0x10,   0x20,   0x40,   0x80,  0x1000,
+                                                          0x2000, 0x4000, 0x8000, 0x400, 0x800};
 constexpr uint32_t kPadX = 0x40;
-constexpr std::u16string_view kButtonTags[8] = {u"@[pad:Rd]", u"@[pad:Rr]", u"@[pad:Rl]", u"@[pad:Ru]",
-                                                u"@[pad:L1]", u"@[pad:R1]", u"@[pad:L2]", u"@[pad:R2]"};
-constexpr std::u16string_view kButtonNames[8] = {u"A", u"B", u"X", u"Y", u"LB", u"RB", u"LT", u"RT"};
+constexpr std::u16string_view kButtonTags[ng2::rebind::kButtons] = {
+    u"@[pad:Rd]", u"@[pad:Rr]", u"@[pad:Rl]", u"@[pad:Ru]", u"@[pad:L1]",
+    u"@[pad:R1]", u"@[pad:L2]", u"@[pad:R2]", u"@[pad:LS]", u"@[pad:RS]"};
+constexpr std::u16string_view kButtonNames[ng2::rebind::kButtons] = {u"A",  u"B",  u"X",  u"Y",  u"LB",
+                                                                     u"RB", u"LT", u"RT", u"L3", u"R3"};
 constexpr int kControlRows = ng2::rebind::kActions + 1;  // (the last: Default Controls)
 struct ControlsState {
   int row = 0, column = 0;  // column: 0 and 1 the keys, 2 the controller's
@@ -1486,7 +1490,7 @@ bool RunControls(PPCContext& ctx, uint8_t* base) {
     c.ignore &= held;
     uint32_t now = held & ~c.ignore;
     int found = -1;
-    for (int b = 0; b < 8; b++) {
+    for (int b = 0; b < ng2::rebind::kButtons; b++) {
       if ((now & kButtonMasks[b]) && b != c.first && found < 0) {
         found = b;
       }

@@ -16,8 +16,10 @@ namespace ng2::rebind {
 constexpr int kActions = 20;
 
 // A controller binding: kNone, a button (0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB,
-// 6 LT, 7 RT), or two held together (Pair(a, b), a < b).
+// 6 LT, 7 RT, 8 L3, 9 R3: the sticks' clicks, which the game leaves unused),
+// or two held together (Pair(a, b), a < b).
 constexpr int kNone = -1;
+constexpr int kButtons = 10;
 constexpr int Pair(int a, int b) {
   return a < b ? 0x100 | a << 4 | b : 0x100 | b << 4 | a;
 }
