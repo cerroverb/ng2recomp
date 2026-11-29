@@ -5816,25 +5816,30 @@ void Draw(uint32_t device, uint32_t primitive, uint32_t startVertex, uint32_t co
       }
     }
   }
-  for (uint32_t i = 0; i < (inlineData ? 95u : 96u); i++) {
-    if (!(fetchMask[i / 32] & (1u << (i % 32)))) {
-      continue;
-    }
-    uint32_t word0 = shared.vertexFetch[i][0];
-    uint32_t word1 = shared.vertexFetch[i][1];
-    if ((word0 & 3) != uint32_t(xenos::FetchConstantType::kVertex)) {
-      continue;
-    }
-    uint32_t address = word0 & 0xFFFFFFFC;
-    uint32_t size = word1 & 0x3FFFFFC;  // size in dwords at bit 2: bytes
-    if (interpMesh && i != 94) {
-      interpMesh = (interpMesh ^ (uint64_t(i) << 32 | address)) * 0x100000001B3ull;
-    }
-    if (size && size <= (16u << 20)) {
-      SyncGuestMemory(address & 0x1FFFFFFF, size, false, i == 94);
-      if (i == 94) {
-        interpBoneAddress = address & 0x1FFFFFFF;
-        interpBoneSize = size;
+  // (the slots the shaders fetch, in order: their bits, not all 96 tested)
+  const uint32_t slots = inlineData ? 95u : 96u;
+  for (uint32_t word = 0, bits = fetchMask[0]; word < 3; bits = ++word < 3 ? fetchMask[word] : 0) {
+    for (; bits; bits &= bits - 1) {
+      const uint32_t i = word * 32 + uint32_t(std::countr_zero(bits));
+      if (i >= slots) {
+        break;
+      }
+      uint32_t word0 = shared.vertexFetch[i][0];
+      uint32_t word1 = shared.vertexFetch[i][1];
+      if ((word0 & 3) != uint32_t(xenos::FetchConstantType::kVertex)) {
+        continue;
+      }
+      uint32_t address = word0 & 0xFFFFFFFC;
+      uint32_t size = word1 & 0x3FFFFFC;  // size in dwords at bit 2: bytes
+      if (interpMesh && i != 94) {
+        interpMesh = (interpMesh ^ (uint64_t(i) << 32 | address)) * 0x100000001B3ull;
+      }
+      if (size && size <= (16u << 20)) {
+        SyncGuestMemory(address & 0x1FFFFFFF, size, false, i == 94);
+        if (i == 94) {
+          interpBoneAddress = address & 0x1FFFFFFF;
+          interpBoneSize = size;
+        }
       }
     }
   }
