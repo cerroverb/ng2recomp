@@ -72,6 +72,19 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/camera_records.cpp.in"
 configure_file("${CMAKE_CURRENT_BINARY_DIR}/camera_records.cpp.in"
     "${CMAKE_CURRENT_BINARY_DIR}/camera_records.cpp" COPYONLY)
 
+# The application icon (packaging/windows/ng2.ico, tools/make_icon.py) built in, for the window
+# (src/app_icon.cpp).
+set(NG2_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/ng2.ico")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NG2_APP_ICON}")
+file(READ "${NG2_APP_ICON}" NG2_APP_ICON_HEX HEX)
+file(SIZE "${NG2_APP_ICON}" NG2_APP_ICON_SIZE)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," NG2_APP_ICON_HEX "${NG2_APP_ICON_HEX}")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/app_icon_data.cpp.in"
+    "#include <cstdint>\nextern const uint8_t kAppIcon[] = {${NG2_APP_ICON_HEX}};\n"
+    "extern const uint32_t kAppIconSize = ${NG2_APP_ICON_SIZE};\n")
+configure_file("${CMAKE_CURRENT_BINARY_DIR}/app_icon_data.cpp.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/app_icon_data.cpp" COPYONLY)
+
 set(NG2_SOURCES
     src/main.cpp
     src/camera.cpp
@@ -104,8 +117,9 @@ set(NG2_SOURCES
     src/frame_wait.cpp
     src/dlc.cpp
     src/mods.cpp
-    src/game_icon.cpp
-    src/game_icon_window.cpp
+    src/game_pack.cpp
+    src/app_icon.cpp
+    "${CMAKE_CURRENT_BINARY_DIR}/app_icon_data.cpp"
     src/stderr_log.cpp
     src/gameplay.cpp
     src/game_fixes.cpp

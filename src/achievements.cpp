@@ -26,7 +26,7 @@
 #include <rex/system/util/xdbf_utils.h>
 #include <rex/ui/image_decode.h>
 
-#include "game_icon.h"
+#include "game_pack.h"
 #include "gpu/guest.h"
 #include "gpu/video.h"
 #include "lock_icon.h"
@@ -205,8 +205,8 @@ bool g_boxPictures = false;
 void ReadBoxPictures() {
   g_boxPictures =
       !g_gameRoot.empty() &&
-      ng2::game_icon::PackPicture(g_gameRoot, kFrameFile, "t_0x790014", kFrameW, kFrameH, &g_framePicture.p) &&
-      ng2::game_icon::PackPicture(g_gameRoot, kPanelFile, "t_0x7c000c", kPanelW, kPanelH, &g_panelPicture.p);
+      ng2::game_pack::PackPicture(g_gameRoot, kFrameFile, "t_0x790014", kFrameW, kFrameH, &g_framePicture.p) &&
+      ng2::game_pack::PackPicture(g_gameRoot, kPanelFile, "t_0x7c000c", kPanelW, kPanelH, &g_panelPicture.p);
   if (!g_boxPictures) {
     REXLOG_WARN("achievements: the game's frame pictures aren't in its archives: no box behind the toast");
   }
