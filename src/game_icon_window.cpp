@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -75,12 +76,15 @@ bool LoadCache(const fs::path& dir, std::vector<Picture>* out) {
   return true;
 }
 
+void WriteIco(const fs::path& dir);
+
 // Each picture written beside its place and moved in, the stamp last: a
 // start cut short leaves no half-written cache.
 void SaveCache(const fs::path& dir, std::vector<Picture>& pictures) {
   std::error_code ec;
   fs::create_directories(dir, ec);
   fs::remove(dir / "made.txt", ec);
+  fs::remove(dir / "ng2.ico", ec);
   for (auto& p : pictures) {
     SDL_Surface* s = SDL_CreateSurfaceFrom(p.size, p.size, SDL_PIXELFORMAT_RGBA32, p.rgba.data(),
                                            p.size * 4);
@@ -96,6 +100,46 @@ void SaveCache(const fs::path& dir, std::vector<Picture>& pictures) {
     }
   }
   std::ofstream(dir / "made.txt", std::ios::binary) << kStamp;
+  WriteIco(dir);
+}
+
+// ng2.ico beside the PNGs, from them (PNG entries, 256 down to 16): for a
+// shortcut's icon, which the executable's own can't be (the art is the
+// player's, #172). Written once, when missing.
+void WriteIco(const fs::path& dir) {
+  std::error_code ec;
+  fs::path ico = dir / "ng2.ico";
+  if (fs::exists(ico, ec)) return;
+  std::vector<std::pair<int, std::vector<uint8_t>>> images;
+  for (int size : kSizes) {
+    if (size > 256) continue;
+    fs::path path = PicturePath(dir, size);
+    std::ifstream in(path, std::ios::binary);
+    std::vector<uint8_t> png((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (!in.is_open() || png.empty() || png.size() != fs::file_size(path, ec)) return;
+    images.emplace_back(size, std::move(png));
+  }
+  std::vector<uint8_t> out;
+  auto u16 = [&](uint32_t v) { out.push_back(uint8_t(v)), out.push_back(uint8_t(v >> 8)); };
+  auto u32 = [&](uint32_t v) { u16(v & 0xFFFF), u16(v >> 16); };
+  u16(0), u16(1), u16(uint32_t(images.size()));
+  uint32_t offset = uint32_t(6 + 16 * images.size());
+  for (auto& [size, png] : images) {
+    out.push_back(uint8_t(size & 0xFF)), out.push_back(uint8_t(size & 0xFF));  // (0: 256)
+    out.push_back(0), out.push_back(0);
+    u16(1), u16(32), u32(uint32_t(png.size())), u32(offset);
+    offset += uint32_t(png.size());
+  }
+  for (auto& [size, png] : images) out.insert(out.end(), png.begin(), png.end());
+  fs::path part = ico;
+  part += ".part";
+  std::ofstream file(part, std::ios::binary);
+  file.write(reinterpret_cast<const char*>(out.data()), out.size());
+  file.close();
+  if (!file || (fs::rename(part, ico, ec), ec)) {
+    REXLOG_WARN("window icon: can't write {}", rex::path_to_utf8(ico));
+    fs::remove(part, ec);
+  }
 }
 
 const Picture* Find(const std::vector<Picture>& pictures, int size) {
@@ -169,6 +213,7 @@ void Start(rex::ui::WindowedAppContext* app_context, const fs::path& game_root,
     std::string how;
     try {
       if (LoadCache(cache_dir, pictures.get())) {
+        WriteIco(cache_dir);  // (caches from before it)
         how = "read from " + rex::path_to_utf8(cache_dir) + " in " + ms() + " ms";
       } else {
         // A failure is remembered for these game files (its stamp: the
