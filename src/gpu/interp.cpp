@@ -2051,7 +2051,20 @@ std::shared_ptr<InterpFrames> BuildInterpFrames(uint32_t slot, uint64_t frameCou
       int64_t per = std::max<int64_t>(InterpDivider(),
                                       int64_t(std::ceil(double(window) / double(refresh) / double(cap) - 0.05)));
       const int64_t lag = std::clamp<int64_t>(g_interpReadyLagNs.load() + 1'500'000, 2'000'000, 20'000'000);
-      const int64_t step = refresh * per;
+      // 2x with V-Sync off (the swapchain's: the driver may not have it): the
+      // pictures go out when they are due, not on a refresh, so a step of
+      // half the game's frame, as at 120 Hz: the one between exactly halfway,
+      // pinned below. (On the display's grid at 141 Hz, a G-SYNC cap's rate,
+      // it was 7 ms after the frame's own or 14, by turns: #153.) Not under
+      // gamescope, which keeps the grid.
+      // (NG2_TEST_PINNED=1: pinned under gamescope too, for the headless tests)
+      static const bool pinnedTest = [] {
+        const char* v = std::getenv("NG2_TEST_PINNED");
+        return v && v[0] == '1';
+      }();
+      const bool halves = REXCVAR_GET(frame_interpolation) == 3 && PresentsImmediately() &&
+                          (!UnderGamescope() || pinnedTest);
+      const int64_t step = halves ? int64_t(1e9 / 120.0) : refresh * per;
       // The game's frame a whole number of steps (120, 180, 240 Hz; half rate
       // at 240): each frame's own picture shown, its pictures pinned between
       // the last one's and its own. Otherwise on the display's grid.
@@ -2063,11 +2076,6 @@ std::shared_ptr<InterpFrames> BuildInterpFrames(uint32_t slot, uint64_t frameCou
       // a frame after its pictures are made, went out with the next frame's,
       // pictures in twos 0-4 ms apart.
       const double perFrame = 1e9 / 60.0 / double(step);
-      // (NG2_TEST_PINNED=1: under gamescope too, for the headless tests)
-      static const bool pinnedTest = [] {
-        const char* v = std::getenv("NG2_TEST_PINNED");
-        return v && v[0] == '1';
-      }();
       const bool whole = (!UnderGamescope() || pinnedTest) && perFrame >= 0.9 &&
                          std::fabs(perFrame - std::round(perFrame)) < 0.1;
       if (whole) {

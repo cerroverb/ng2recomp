@@ -2068,6 +2068,8 @@ uint64_t g_submitTicket[NUM_FRAMES] = {};
 // The thread found the swapchain out of date: the game thread rebuilds it
 // with the GPU idle, at its next frame.
 std::atomic<bool> g_resizeRequested{false};
+// The swapchain presents without V-Sync (PresentsImmediately).
+std::atomic<bool> g_presentsImmediately{false};
 
 void FrameSubmitted() {
   {
@@ -7015,6 +7017,7 @@ void Present(HostTexture* frontBuffer) {
       mode = 2;
     }
     bool supported = g_swapChain->setPresentMode(RenderPresentMode(std::clamp(mode, 0, 3)));
+    g_presentsImmediately = mode == 0 && supported && !g_swapChain->needsResize();
     if (mode != loggedMode) {
       loggedMode = mode;
       REXLOG_INFO("video: present mode {}{}", mode, supported ? "" : " not supported, FIFO instead");
@@ -8104,6 +8107,10 @@ bool PresentQueueDrained() {
   }
   double rate = g_displayModeHz.load();
   return rate >= 59.0 && rate <= 61.0;
+}
+
+bool PresentsImmediately() {
+  return g_presentsImmediately.load(std::memory_order_relaxed);
 }
 
 bool UnderGamescope() {
