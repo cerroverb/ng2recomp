@@ -39,6 +39,10 @@ REXCVAR_DEFINE_BOOL(achievement_notifications, true, "Achievements",
 
 namespace {
 
+// Achievements the unlock filter refused this session (cheats unlocked): the
+// game keeps them queued until it restarts, see the sub_83721678 hook.
+std::array<std::atomic<bool>, 256> g_refused{};
+
 using rex::system::AchievementInfo;
 
 // XACH flags: 0x8, shown while locked (else a secret one).
@@ -323,7 +327,11 @@ void SetUp() {
   }).detach();
   auto& manager = kernel->achievements();
   // None while cheats are unlocked (the cheats' question says so).
-  manager.SetUnlockFilter([](uint32_t) { return !ng2::recomp_settings::CheatsUnlocked(); });
+  manager.SetUnlockFilter([](uint32_t id) {
+    const bool allowed = !ng2::recomp_settings::CheatsUnlocked();
+    if (!allowed && id < g_refused.size()) g_refused[id] = true;
+    return allowed;
+  });
   manager.RegisterNotificationCallback([](const rex::system::AchievementEvent& event) {
     if (!REXCVAR_GET(achievement_notifications)) {
       return;
@@ -619,5 +627,43 @@ REX_HOOK_RAW(sub_837211E8) {
       return;
     }
   }
+}
+
+// The game's "achievement writes pending" check (sub_83721678): true while an
+// achievement it sent (queued, task+24+i) hasn't come back unlocked (seen).
+// The mission clear and chapter end screens wait on it, giving up only after
+// two failed writes; a refused write reports success, so with cheats unlocked
+// they waited forever (#169, #173). Refused achievements don't count here, also
+// after cheats are locked again (the game never sends a refused one again
+// before it restarts, so it would stay pending): a
+// "pending" answer becomes "not pending" when only refused ones made it, and
+// neither of the check's other reasons (the sign-in state, sub_8368A8B0, and
+// the flag at 0x84A6962C) holds. Nothing in guest memory is changed: the
+// achievement thread clears and sets those queued marks itself.
+REX_EXTERN(__imp__sub_83721678);
+REX_EXTERN(__imp__sub_8368A8B0);
+REX_HOOK_RAW(sub_83721678) {
+  using ng2::guest::Load32;
+  using ng2::guest::Virtual;
+  constexpr uint32_t kProfile = 0x84C559E0;  // -> profile: seen +720 (achievements 0-59)
+  constexpr uint32_t kIds = 0x83AA6B20;      // u8 id per achievement, 70
+  constexpr uint32_t kBusyFlag = 0x84A6962C;
+  const uint32_t task = ctx.r3.u32;
+  __imp__sub_83721678(ctx, base);
+  if (ctx.r3.u32 != 1 || task < 0x80000000u) return;
+  const uint32_t profile = Load32(kProfile);
+  auto* kernel = Kernel();
+  if (!profile || !kernel || Load32(task) == 0 || Load32(kBusyFlag) != 0) return;
+  bool refused = false;
+  for (uint32_t i = 0; i < 70; ++i) {
+    const uint8_t seen = *Virtual(i < 60 ? profile + 720 + i : task + 34 + i);
+    if (seen || !*Virtual(task + 24 + i)) continue;
+    const uint8_t id = *Virtual(kIds + i);
+    if (!g_refused[id] || kernel->achievements().IsUnlocked(id)) return;  // a real write in flight
+    refused = true;
+  }
+  if (!refused) return;
+  __imp__sub_8368A8B0(ctx, base);  // reads only; 0 = the check's own early "pending"
+  ctx.r3.u64 = ctx.r3.u32 == 0 ? 1 : 0;
 }
 
