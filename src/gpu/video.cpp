@@ -2386,6 +2386,41 @@ bool AcquireStalled() {
   return since && SteadyNs() - since > kAcquireStallNs;
 }
 
+// A short sleep, about 0.2 ms, for the presenter's waits: spun with yield
+// they took most of a core (on a 4-core CPU, time the game's threads needed).
+// Windows' own sleeps are whole milliseconds: a high-resolution timer there
+// (under Wine it may still be a whole millisecond: what a nap really takes is
+// kept, PresenterNapNs, and none is taken closer than that to a picture's time).
+thread_local int64_t g_presenterNapNs = 300000;  // the longest lately, let go slowly
+int64_t PresenterNapNs() {
+  return g_presenterNapNs;
+}
+void PresenterNapOnce();
+void PresenterNap() {
+  int64_t start = SteadyNs();
+  PresenterNapOnce();
+  int64_t took = SteadyNs() - start;
+  g_presenterNapNs = took > g_presenterNapNs ? took : g_presenterNapNs - (g_presenterNapNs - took) / 64;
+}
+void PresenterNapOnce() {
+#if defined(_WIN32)
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+  thread_local HANDLE timer =
+      CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+  LARGE_INTEGER due;
+  due.QuadPart = -2000;  // 200 us, in 100 ns units, relative
+  if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
+    WaitForSingleObject(timer, INFINITE);
+  } else {
+    Sleep(0);
+  }
+#else
+  std::this_thread::sleep_for(std::chrono::microseconds(150));
+#endif
+}
+
 class Presenter {
  public:
   struct Item {
@@ -2536,8 +2571,10 @@ class Presenter {
         }
         if (item.atNs - now > 2000000) {
           std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        } else if (item.atNs - now > PresenterNapNs() + 100000) {
+          PresenterNap();
         } else {
-          std::this_thread::yield();
+          std::this_thread::yield();  // (the last stretch: a nap could overshoot the time)
         }
       }
       if (stalled) {
@@ -2559,11 +2596,7 @@ class Presenter {
         const bool hurryEnds = !UnderGamescope();
         while (!(shown = g_swapChain->pollPresent(lastId_) != 0) && SteadyNs() < until &&
                !(hurryEnds && hurry_.load()) && !AcquireStalled()) {
-#if defined(_WIN32)
-          Sleep(0);
-#else
-          std::this_thread::yield();
-#endif
+          PresenterNap();
         }
         if (shown || SteadyNs() < until) {
           shownTimeouts_ = 0;  // (shown, or let go for a hurry: not a timeout)
