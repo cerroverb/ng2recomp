@@ -33,6 +33,10 @@
 #include <rex/cvar.h>
 #include <rex/logging.h>
 
+#if defined(__SSE4_1__)
+#include <immintrin.h>
+#endif
+
 REXCVAR_DECLARE(int32_t, frame_interpolation);
 
 using namespace plume;
@@ -40,6 +44,24 @@ using namespace plume;
 namespace ng2::video {
 
 WorkerPool& g_interpPool = *new WorkerPool;
+
+#if defined(__SSE4_1__)
+// A bone palette's row, four big-endian floats, byte-swapped in one
+// instruction (the rows by fours: per row, a call to memcmp and one to
+// memcpy for each picture, and the floats one by one, were a third of the
+// build's time in a fight).
+inline __m128i RowSwapped(__m128i row) {
+  return _mm_shuffle_epi8(row, _mm_set_epi8(12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3));
+}
+inline __m128i RowAt(const uint32_t* p) {
+  return _mm_loadu_si128(reinterpret_cast<const __m128i*>(p));
+}
+// Whether the four floats are all finite (exponent not all ones).
+inline bool RowFinite(__m128i swapped) {
+  const __m128i exponent = _mm_set1_epi32(0x7F800000);
+  return _mm_movemask_epi8(_mm_cmpeq_epi32(_mm_and_si128(swapped, exponent), exponent)) == 0;
+}
+#endif
 
 std::atomic<uint32_t> g_interpPictureCap{4};
 // The last frame's build (game thread's): waited for before the next, and
@@ -2732,16 +2754,29 @@ std::shared_ptr<InterpFrames> BuildInterpFrames(uint32_t slot, uint64_t frameCou
     // time. The first is this thread's, and counts the registers.
     // (one picture, or a few draws: all on this thread, no lock)
     const uint32_t pictureHelpers = submitted >= 200 && steps > 1 ? steps - 1 : 0;
+    // (with helpers, each picture takes its uploads from slabs of its own,
+    // one lock a slab: a lock each upload, thousands a frame, was a tenth of
+    // the build's time)
     std::mutex uploadLock;
-    auto LockedAllocate = [&](uint64_t size) {
-      if (!pictureHelpers) {
-        return Allocate(size);
-      }
-      std::lock_guard lock(uploadLock);
-      return Allocate(size);
-    };
     auto picture = [&](uint32_t k) {
-      auto Allocate = LockedAllocate;
+      constexpr uint64_t kSlab = 64 * 1024, kAlign = 256;
+      InterpUpload slab{};
+      uint64_t used = 0, room = 0;
+      auto Allocate = [&](uint64_t size) {
+        if (!pictureHelpers) {
+          return AllocateInterpUpload(slot, size, kAlign);
+        }
+        used = (used + kAlign - 1) & ~(kAlign - 1);
+        if (used + size > room) {
+          std::lock_guard lock(uploadLock);
+          room = std::max(size, kSlab);
+          slab = AllocateInterpUpload(slot, room, kAlign);
+          used = 0;
+        }
+        InterpUpload upload{slab.buffer, slab.offset + used, slab.data + used, slab.address + used};
+        used += size;
+        return upload;
+      };
       float t = frames->paced ? frames->fractions[k] : float(k + 1) / float(steps + 1);
       auto& phase = frames->phases[k];
       phase.resize(g.current.size());
@@ -2871,6 +2906,20 @@ std::shared_ptr<InterpFrames> BuildInterpFrames(uint32_t slot, uint64_t frameCou
       // order of the matrices unknown).
       for (size_t w = 0; w + 4 <= now.words.size(); w += 4, job.rows++) {
         float move = 0;
+#if defined(__SSE4_1__)
+        {
+          __m128i rx = RowAt(&then.words[w]), ry = RowAt(&now.words[w]);
+          if (_mm_testz_si128(rx, rx) || _mm_testz_si128(ry, ry)) {
+            continue;  // (a bone left zero: taken as now, below)
+          }
+          rx = RowSwapped(rx), ry = RowSwapped(ry);
+          job.finite &= RowFinite(rx) && RowFinite(ry);
+          __m128 d = _mm_andnot_ps(_mm_set1_ps(-0.0f), _mm_sub_ps(_mm_castsi128_ps(ry), _mm_castsi128_ps(rx)));
+          d = _mm_max_ps(d, _mm_shuffle_ps(d, d, _MM_SHUFFLE(1, 0, 3, 2)));
+          d = _mm_max_ps(d, _mm_shuffle_ps(d, d, _MM_SHUFFLE(2, 3, 0, 1)));
+          move = _mm_cvtss_f32(d);
+        }
+#else
         if (!(then.words[w] | then.words[w + 1] | then.words[w + 2] | then.words[w + 3]) ||
             !(now.words[w] | now.words[w + 1] | now.words[w + 2] | now.words[w + 3])) {
           continue;  // (a bone left zero: taken as now, below)
@@ -2881,6 +2930,7 @@ std::shared_ptr<InterpFrames> BuildInterpFrames(uint32_t slot, uint64_t frameCou
           job.finite &= std::isfinite(fx) && std::isfinite(fy);
           move = std::max(move, std::fabs(fx - fy));
         }
+#endif
         job.moved += move;
         job.changed += move > 0;
         job.farRows += move > 2.0f;
@@ -2962,6 +3012,33 @@ std::shared_ptr<InterpFrames> BuildInterpFrames(uint32_t slot, uint64_t frameCou
           boneOf = row / 3;
           zero = boneZero(row);
         }
+#if defined(__SSE4_1__)
+        if (n == 4) {
+          const __m128i rx = RowAt(x + w), ry = RowAt(y + w);
+          const bool same = _mm_movemask_epi8(_mm_cmpeq_epi8(rx, ry)) == 0xFFFF;
+          if (!same && row % 3 == 0 && zero) {
+            job.snapped++;
+          }
+          const __m128i sx = RowSwapped(rx), sy = RowSwapped(ry);
+          if (same || zero || !RowFinite(sx) || !RowFinite(sy)) {
+            for (uint32_t k = 0; k < steps; k++) {
+              _mm_storeu_si128(reinterpret_cast<__m128i*>(outs[k] + w), ry);
+            }
+            continue;
+          }
+          const __m128 fx = _mm_castsi128_ps(sx), d = _mm_sub_ps(_mm_castsi128_ps(sy), fx);
+          for (uint32_t k = 0; k < steps; k++) {
+            // (as the scalar x + (y - x) * t compiles: fused where the build has FMA)
+#if defined(__FMA__)
+            __m128 v = _mm_fmadd_ps(d, _mm_set1_ps(ts[k]), fx);
+#else
+            __m128 v = _mm_add_ps(fx, _mm_mul_ps(d, _mm_set1_ps(ts[k])));
+#endif
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(outs[k] + w), RowSwapped(_mm_castps_si128(v)));
+          }
+          continue;
+        }
+#endif
         bool sameRow = std::memcmp(x + w, y + w, n * 4) == 0;
         if (!sameRow && row % 3 == 0 && zero) {
           job.snapped++;
