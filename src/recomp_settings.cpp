@@ -122,7 +122,7 @@ constexpr std::u16string_view kAllWeaponsNote = u"Weapons given stay in your sav
 constexpr std::u16string_view kInterpNote = u"Experimental: pictures between the game's frames.";
 // Frame Rate's description (high_fps/high_fps.cpp).
 constexpr std::u16string_view kFrameRateNote =
-    u"Experimental: the game runs at 60; frames between are drawn from blended game state.";
+    u"Experimental: extra frames drawn between the game's 60 Hz ticks.";
 // VFR FPS Limit's description (high_fps/high_fps.cpp).
 constexpr std::u16string_view kVfrLimitNote = u"Frame rate cap for Variable (VFR) mode.";
 // The Options table's ids that can give our texts (g_overrides).
