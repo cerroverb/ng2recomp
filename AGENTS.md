@@ -188,6 +188,15 @@ devices, and none of the player's settings or saves.
   menu: d-pad up, then up, left and A equips the bow.
 - `NG2_MOVIES=xmedia`: the game's own movie player instead of FFmpeg; `NG2_MOVIE_TRACE=1` logs it.
 - `NG2_PAD_LIVE=<file>`: presses each line appended to the file.
+- `NG2_VFR=1`/`0` and `NG2_NATIVE_120FPS=1`/`0`: override `frame_rate_mode` (Variable VFR vs fixed
+  120 FPS; fixed 120 FPS stays disabled on 60 Hz V-Synced displays). `NG2_VFR_CAP=<fps>`: override
+  `vfr_fps_limit` (`-1` auto caps at refresh - 3 Hz when > 63 Hz; `0` uncapped).
+  `NG2_NATIVE_120FPS_NO_GUARD=1`: disable the fixed-120 overload degrade guard.
+  `NG2_CAMERA_120HZ_LOG=1`: log high-FPS sub-frame camera state.
+- `NG2_DRAW_WORKER=1`/`0`: override the draw-recording worker (`src/gpu/video.cpp`; on by default
+  when `frame_rate_mode` is active). `NG2_FULL_RECORD_SCAN=1`: force full device register/constant
+  scans while recording. `NG2_KEEP_MM_PROTECT=1`: keep the game's RW/guard `sub_83834818`
+  protection transitions active during high-FPS rendering instead of skipping the 5 hot buffers.
 
 ## Reverse engineering
 

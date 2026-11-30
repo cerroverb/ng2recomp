@@ -43,6 +43,7 @@
 
 #include "gpu/guest.h"
 #include "gpu/menu_label.h"
+#include "high_fps/high_fps.h"
 #include "recomp_settings.h"
 #include "overlay.h"
 #include "achievements.h"
@@ -119,17 +120,24 @@ constexpr uint32_t kPlayTimeName = 0x2F;
 // Notes under the panel (NoteOf).
 constexpr std::u16string_view kAllWeaponsNote = u"Weapons given stay in your saves, even turned off.";
 constexpr std::u16string_view kInterpNote = u"Experimental: pictures between the game's frames.";
+// Frame Rate's description (high_fps/high_fps.cpp).
+constexpr std::u16string_view kNative120Note =
+    u"Experimental: 60 Hz game logic with fixed 120 FPS or Variable (VFR) rendering.";
+// VFR FPS Limit's description (high_fps/high_fps.cpp).
+constexpr std::u16string_view kVfrLimitNote = u"Frame rate cap for Variable (VFR) mode.";
 // The Options table's ids that can give our texts (g_overrides).
 constexpr uint32_t kSlotCount = 0x380;
 
 enum class Kind {
   kScale, kFiltering, kLevel, kOnOff, kPresent, kWindowMode, kWindowSize, kSamples, kAspect,
-  kSensitivity
+  kSensitivity, kVfrLimit
 };
 // Mouse Sensitivity's choices (mnk_sensitivity).
 constexpr double kSensitivities[] = {0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0};
 // Render Scale's choices (render_scale).
 constexpr double kScales[] = {1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0};
+// VFR FPS Limit's choices (vfr_fps_limit; -1 = display refresh minus 3 Hz for VRR).
+constexpr int32_t kVfrLimits[] = {0, 120, 144, 165, 240, -1};
 struct Setting {
   std::u16string_view label;
   std::array<std::u16string_view, 10> choices;
@@ -227,6 +235,15 @@ constexpr Setting kSettings[] = {
     {u"Base Resolution", {u"1280x720", u"1120x584"}, 2, "base_resolution_720p", Kind::kOnOff},
     // An unlock shown in the bottom right corner (achievements.cpp).
     {u"Achievement Notifications", {u"On", u"Off"}, 2, "achievement_notifications", Kind::kOnOff},
+    // Frame Rate mode: 0 = 60 FPS, 1 = 120 FPS (Fixed), 2 = Variable (VFR)
+    // (high_fps/high_fps.cpp; mutually exclusive with Frame Interpolation).
+    {u"Frame Rate", {u"60 FPS", u"120 FPS (Fixed)", u"Variable (VFR)"}, 3, "frame_rate_mode", Kind::kLevel},
+    // VFR frame rate cap (high_fps/high_fps.cpp).
+    {u"VFR FPS Limit",
+     {u"Unlimited", u"120 FPS", u"144 FPS", u"165 FPS", u"240 FPS", u"Display - 3 (VRR)"},
+     6,
+     "vfr_fps_limit",
+     Kind::kVfrLimit},
 };
 // The window sizes for the chosen aspect ratio.
 const WindowSize* WindowSizes() {
@@ -253,6 +270,10 @@ std::u16string_view Choice(const Setting& setting, uint32_t k) {
         u"1x 1280x720",  u"1.5x 1920x1080", u"2x 2560x1440", u"3x 3840x2160", u"4x 5120x2880",
         u"5x 6400x3600", u"6x 7680x4320",   u"7x 8960x5040", u"8x 10240x5760"};
     return k720p[std::min<uint32_t>(k, 8)];
+  }
+  if (std::string_view(setting.name) == "frame_rate_mode" && k == 1 &&
+      !ng2::high_fps::CanUseFixed120()) {
+    return u"120 FPS (Unavailable)";
   }
   return setting.choices[std::min(k, setting.count - 1)];
 }
@@ -290,7 +311,7 @@ constexpr Page kPages[] = {
     {u"Graphics", 1, 0x2BB0,
      {{Row(0), Row(37), Row(3), Row(1), Row(21), Row(33), Row(30), Row(2), Row(20)}},
      9},
-    {u"Display", 2, 0x1CC0, {{Row(4), Row(5), Row(14), Row(6), Row(28), Row(29)}}, 6},
+    {u"Display", 2, 0x1CC0, {{Row(4), Row(5), Row(14), Row(6), Row(28), Row(39), Row(40), Row(29)}}, 8},
     {u"Interface", 4, 0x26A0,
      {{Row(19), Row(23), Row(22), Row(7), Row(15), Row(16), Row(38)}},
      7},
@@ -412,8 +433,6 @@ void Override(uint32_t slot, std::u16string_view text) {
     g_overrides[slot].store(GuestText(text), std::memory_order_release);  // (its bytes first)
   }
 }
-
-
 
 void PutBackGame();
 
@@ -639,6 +658,22 @@ uint32_t ValueOf(const Setting& setting) {
         }
       }
       return 0;
+    case Kind::kVfrLimit: {
+      int32_t limit = GetInt(setting.name);
+      if (limit < 0) {
+        return uint32_t(std::size(kVfrLimits) - 1);
+      }
+      if (limit == 0) {
+        return 0;
+      }
+      uint32_t nearest = 1;
+      for (uint32_t i = 2; i < std::size(kVfrLimits) - 1; i++) {
+        if (std::abs(kVfrLimits[i] - limit) < std::abs(kVfrLimits[nearest] - limit)) {
+          nearest = i;
+        }
+      }
+      return nearest;
+    }
   }
   return 0;
 }
@@ -804,6 +839,14 @@ void SetValue(const Setting& setting, uint32_t value) {
       break;
     case Kind::kLevel:
       SetSetting(setting.name, std::to_string(value));
+      // Frame Interpolation and active Frame Rate modes (120 FPS / VFR) are mutually
+      // exclusive; on a 60 Hz V-Synced display 120 FPS (Fixed) is a no-op.
+      if (std::string_view(setting.name) == "frame_interpolation" && value != 0) {
+        SetSetting("frame_rate_mode", "0");
+      } else if (std::string_view(setting.name) == "frame_rate_mode" && value != 0 &&
+                 (value != 1 || ng2::high_fps::CanUseFixed120())) {
+        SetSetting("frame_interpolation", "0");
+      }
       break;
     case Kind::kSensitivity:
       SetSetting(setting.name, fmt::format("{}", kSensitivities[std::min<size_t>(value, std::size(kSensitivities) - 1)]));
@@ -843,6 +886,10 @@ void SetValue(const Setting& setting, uint32_t value) {
     case Kind::kWindowSize:
       SetSetting("windowed_width", std::to_string(WindowSizes()[value].width));
       SetSetting("windowed_height", std::to_string(WindowSizes()[value].height));
+      break;
+    case Kind::kVfrLimit:
+      SetSetting(setting.name,
+                 std::to_string(kVfrLimits[std::min<size_t>(value, std::size(kVfrLimits) - 1)]));
       break;
   }
 }
@@ -1346,7 +1393,6 @@ bool InBuild(uint32_t address) {
   return g_building && address - g_building < g_buildingSize;
 }
 
-
 }  // namespace
 
 namespace {
@@ -1637,6 +1683,8 @@ std::u16string_view NoteOf(std::string_view name) {
       {"input_latency", u"Low: no finished frame waits for the screen, a refresh or two less delay (not with interpolation)."},
       {"frame_pacing", u"Auto times frames to the display, Timer to the game's clock."},
       {"frame_interpolation", kInterpNote},
+      {"frame_rate_mode", kNative120Note},
+      {"vfr_fps_limit", kVfrLimitNote},
       {"show_fps", u"The frame rate in a corner of the screen."},
       {"button_prompts", u"Auto follows the controller or keyboard in use."},
       {"mnk_sensitivity", u"How fast the mouse turns the camera."},

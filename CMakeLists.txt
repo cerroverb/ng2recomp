@@ -95,6 +95,10 @@ set(NG2_SOURCES
     src/gpu/win_display.cpp
     src/gpu/menu_label.cpp
     src/gpu/prompts.cpp
+    src/high_fps/high_fps.cpp
+    src/high_fps/input_120hz.cpp
+    src/high_fps/camera_120hz.cpp
+    src/high_fps/state_bridge.cpp
     src/controls.cpp
     src/extras.cpp
     src/storage_prompt.cpp

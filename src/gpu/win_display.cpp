@@ -22,6 +22,7 @@
 // refresh period; the vblank lock takes every few (2 on a 120 Hz screen).
 
 #include "gpu/win_display.h"
+#include "high_fps/high_fps.h"
 
 #include <algorithm>
 #include <chrono>
@@ -157,7 +158,8 @@ void Run(HWND hwnd, const std::atomic<bool>* run, int64_t (*now)(), DisplayVblan
     t = now();
     int64_t interval = last ? t - last : 0;
     last = t;
-    if (interval < 4'000'000 || interval > 70'000'000) {
+    const int64_t minInterval = ng2::high_fps::Enabled() ? 1'500'000 : 4'000'000;
+    if (interval < minInterval || interval > 70'000'000) {
       continue;  // (the first, or a long stall: no measure)
     }
     // A late wake-up that missed a refresh or two isn't a change of rate.

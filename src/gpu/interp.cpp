@@ -15,6 +15,7 @@
 #include "../aspect.h"
 #include "guest.h"
 #include "video.h"
+#include "../high_fps/high_fps.h"
 
 #include <algorithm>
 #include <functional>
@@ -164,8 +165,17 @@ InterpCapture g_interpCapture;
 
 // What the setting (or NG2_INTERP=1/0, which overrides it) asks for.
 bool InterpWanted() {
-  const char* v = std::getenv("NG2_INTERP");
-  if (v && v[0] ? v[0] != '1' : REXCVAR_GET(frame_interpolation) <= 0) {
+  if (ng2::high_fps::Enabled()) {
+    return false;
+  }
+  static const int envInterp = []() -> int {
+    const char* v = std::getenv("NG2_INTERP");
+    if (!v || !v[0]) {
+      return -1;
+    }
+    return v[0] == '1' ? 1 : 0;
+  }();
+  if (envInterp >= 0 ? (envInterp == 0) : REXCVAR_GET(frame_interpolation) <= 0) {
     return false;
   }
   if (!UsesRenderThread()) {

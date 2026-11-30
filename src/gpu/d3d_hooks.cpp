@@ -43,6 +43,7 @@
 #include "native_gpu.h"
 #include "video.h"
 #include "win_display.h"
+#include "../high_fps/high_fps.h"
 
 namespace {
 
@@ -263,6 +264,17 @@ REX_HOOK_RAW(sub_8375F810) {
 REX_EXTERN(__imp__sub_8375FD30);
 REX_HOOK_RAW(sub_8375FD30) {
   if (ng2::video::IsNativeRenderer()) {
+    if (ng2::high_fps::IsActive() && ctx.r6.u32 == 0x8376A380u) {
+      const uint32_t interval = (ctx.r7.u32 >> 8) & 0xFu;
+      ng2::high_fps::NoteD3dPresentInterval(interval);
+      if (ng2::high_fps::IsVfrActive() ||
+          (interval >= 2u && ng2::high_fps::SubFrameIndex() + 1u < 4u)) {
+        // Force r28 = 0 (D3DPRESENT_INTERVAL_IMMEDIATE) in sub_8376A380 without
+        // mutating guest device+13580 across threads. In Fixed-120 R=4 30fps
+        // sections, keep the interval on Pass 3 so sub_8376A380 paces 30 Hz.
+        ctx.r7.u64 &= ~0xF00ull;
+      }
+    }
     ng2::gpu::OnCallbackHandshake(ctx.r3.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32);
   }
   __imp__sub_8375FD30(ctx, base);
@@ -273,6 +285,10 @@ REX_EXTERN(__imp__sub_8376A518);
 REX_HOOK_RAW(sub_8376A518) {
   uint32_t device = ctx.r3.u32, noWait = ctx.r4.u32;
   bool native = ng2::video::IsNativeRenderer();
+  if (native && ng2::high_fps::IsVfrActive()) {
+    noWait = 1;
+    ctx.r4.u64 = 1;
+  }
   if (native) {
     ng2::gpu::OnFlipBegin(device, noWait);
   }
@@ -301,6 +317,8 @@ REX_EXTERN(__imp__sub_83767A10);
 REX_HOOK_RAW(sub_83767A10) {
   if (!ng2::video::IsNativeRenderer()) {
     __imp__sub_83767A10(ctx, base);
+  } else {
+    ng2::video::OnDirtyFloatConstants(ctx.r3.u32, ctx.r4.u64, ctx.r6.u32);
   }
 }
 REX_EXTERN(__imp__sub_83767730);
