@@ -105,6 +105,8 @@ devices, and none of the player's settings or saves.
   Frame Pacing Auto work under gamescope, where it otherwise acts as Timer (experimental: if gamescope
   reports a frame shown when it arrives, the lock can follow its own presents). At 60 fps the game's own
   frame limiter (sub_822F0BF8) doesn't run (its interval word is 0): the presents pace the game.
+- Input Latency (`input_latency_level`: 0 Original, 1 Low, 2 Lowest): from Low the frame is presented before the
+  game's Swap waits for the vblank (src/gpu/d3d_hooks.cpp); `NG2_TEST_SWAP_LATE=1` presents after it at any level.
 - `NG2_LATENCY_LOG=1`: every 10 s, from the game reading the pad to that frame's present and to its
   reaching the screen (the display clock, VK_KHR_present_wait). `NG2_TEST_REFRESH=59` (run-headless.sh)
   sets the headless display's rate.
@@ -128,7 +130,7 @@ devices, and none of the player's settings or saves.
   shown, a whole number of refreshes after the last frame's, where the game's frame is a whole number of refreshes
   (120, 180, 240 Hz) and not under gamescope; elsewhere (144, 165, 90 Hz, the Steam Deck) the pictures are on the
   display's grid, as before. With it on, read-back resolves aren't waited for (`NG2_READBACK_SYNC=1` does) and
-  Input Latency Low doesn't apply; the game's frame is shown about a frame and 2-20 ms later than with it off.
+  Input Latency Lowest acts as Low; the game's frame is shown about a frame and 2-20 ms later than with it off.
   Best in Window Mode Fullscreen (exclusive). `NG2_INTERP_DEBUG=1` leaves out the draws without their own match.
   No pictures between while a cutscene script runs (`NG2_INTERP_CUTSCENES=1` gives them pictures again).
   Copies of one mesh (a row of pods, a ceiling's racks) are matched by the camera's change, found each
@@ -188,6 +190,20 @@ devices, and none of the player's settings or saves.
   menu: d-pad up, then up, left and A equips the bow.
 - `NG2_MOVIES=xmedia`: the game's own movie player instead of FFmpeg; `NG2_MOVIE_TRACE=1` logs it.
 - `NG2_PAD_LIVE=<file>`: presses each line appended to the file.
+- High FPS (`frame_rate_mode`: 0 60 FPS, 1 120 FPS; src/high_fps/): the game's render thread loop run
+  again for sub-frames between its 60 Hz ticks, with camera, poses and bones blended between the
+  ticks. 120 FPS needs a display of 119 Hz or more with V-Sync on (any with V-Sync off). Variable (2)
+  isn't offered until its pacing is fixed (it locks to half the refresh after a minute or so on a
+  fixed-refresh display, and the ticks drop to 55-57 a second at times); a saved 2 becomes 0.
+  `NG2_VFR=1`/`0` and `NG2_HIGH_FPS=1`/`0` override the setting (Variable still runs with
+  `NG2_VFR=1`). `NG2_VFR_CAP=<fps>`: override `vfr_fps_limit` (`-1` auto caps at refresh - 3 Hz
+  when > 63 Hz; `0` uncapped).
+  `NG2_HIGH_FPS_NO_GUARD=1`: disable the fixed-120 overload degrade guard.
+  `NG2_CAMERA_120HZ_LOG=1`: log high-FPS sub-frame camera state.
+- `NG2_DRAW_WORKER=1`/`0`: override the draw-recording worker (`src/gpu/video.cpp`; on by default
+  when `frame_rate_mode` is active). `NG2_FULL_RECORD_SCAN=1`: force full device register/constant
+  scans while recording. `NG2_KEEP_MM_PROTECT=1`: keep the game's RW/guard `sub_83834818`
+  protection transitions active during high-FPS rendering instead of skipping the 5 hot buffers.
 
 ## Reverse engineering
 

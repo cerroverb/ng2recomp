@@ -36,6 +36,7 @@ is supported and optional: it can be added on the first start or later.
   costumes, all weapons and ninpo, all crystal skulls, max health and ninpo
 - Low input latency and frame pacing on the display's own refreshes (options)
 - Frame Interpolation (experimental): higher frame rates while the game logic stays at 60 Hz
+- 120 FPS (experimental): the game's renderer draws an extra frame between each of its 60 Hz ticks
 - Mods: game files replaced by files in a mods folder, nothing of the game's changed
 - Render pipelines made in the background and remembered between sessions, so new areas don't
   stutter; the game's movies decoded on the PC (FFmpeg)
@@ -171,7 +172,7 @@ each defaults to the game's own behaviour.
   scales); Normal Map Filtering (the game's, or trilinear: normal maps filtered between their mip
   levels too, so no bands slide over lit surfaces); Shadows (the game's, or Hi-Res: the 1024x1024 shadow map in fights
   too, where the game drops to 512x512); Bloom (on, reduced, off); Post-Effects (off: no blur, no white
-  flashes)
+  flashes); Screen Shake (off: the camera doesn't shake on hits, finishers and explosions)
 - **Display**: Window Mode (windowed, borderless, fullscreen) and Window Size; Aspect Ratio (16:9,
   16:10, 21:9, 32:9, 4:3); V-Sync (Off, FIFO, Mailbox, Adaptive; a mode the driver lacks falls back
   to FIFO); Frame Pacing (Timer, the game's own 60 Hz clock, or Auto: the game's frames on the
@@ -180,8 +181,10 @@ each defaults to the game's own behaviour.
   Windows, where the driver lacks it (AMD), it follows the monitor's own refreshes; else it runs as
   Timer). Timer is the default: use it on a variable-refresh display, G-Sync or FreeSync.
   In the Steam Deck's Game Mode (and any game run through gamescope) Auto acts as Timer: there it
-  gave me uneven frame pacing. Input Latency Low there keeps the game's frames on the display's
-  refreshes by itself, whichever Frame Pacing is set
+  gave me uneven frame pacing. Input Latency Lowest there keeps the game's frames on the display's
+  refreshes by itself, whichever Frame Pacing is set; Frame Rate (60 FPS, or 120 FPS, experimental:
+  the game's renderer draws an extra frame between each of the game's 60 Hz ticks, from game state
+  blended between the ticks; it turns Frame Interpolation off, and Frame Interpolation turns it off)
 - **Cheats**: Infinite Health; Infinite Ninpo (each cast's ninpo filled back); One Hit Kill (any
   hit that does damage kills the enemy); Instant Charge (Ultimate Techniques charge at once); Unlock Costumes;
   All Weapons and Ninpo (Level 1 or 3: every melee and projectile weapon, ninpo and ammo, given at a
@@ -195,9 +198,10 @@ each defaults to the game's own behaviour.
 - **Extras**: Skip Intro; Skip Cutscenes (any, watched or not); Skip Death Screen (straight to the
   game over menu); Auto Chapter Screen (chapter cards and mission briefings go on by themselves);
   More Blood (twice the blood sprays and stains)
-- **Gameplay**: Input Latency (Low: no finished frame waits for the screen; needs
-  VK_KHR_present_wait; under gamescope, as in the Steam Deck's Game Mode, it needs
-  VK_EXT_present_timing, which SteamOS has from 3.10, and acts as Standard without it); Unlock Difficulties (every path in New Game and Mission Mode, at once
+- **Gameplay**: Input Latency (Original, the default: each frame shown after the game's wait for the vblank,
+  as on the console; Low: shown as soon as it is drawn, up to a refresh sooner (about 14 ms on a 165 Hz display); Lowest: also no finished
+  frame waits for the screen, which needs VK_KHR_present_wait; under gamescope, as in the Steam Deck's
+  Game Mode, that needs VK_EXT_present_timing, which SteamOS has from 3.10, and acts as Low without it); Unlock Difficulties (every path in New Game and Mission Mode, at once
   either way); Modern Camera (Master Edition's camera, from the modern versions of the game: a
   freer camera that follows less tightly); OT/UT Free Camera
   (the camera stays under your control during Obliteration Techniques, Ultimate Techniques and
@@ -298,6 +302,8 @@ Bugs the original game has too, fixed here:
 - Frame Interpolation (experimental): some objects or effects can flicker or judder. It is meant for
   displays above 60 Hz and adds a little input latency. It is off in cutscenes for now, which play at
   the game's own rate, until the problems it causes there are solved. Please report any issues with it.
+- 120 FPS (experimental) still has some issues: on quick moves like a jump or a fast turn, some
+  elements of Ryu can look stuck in a different position for a moment. Please report any others.
 - Tested on a Linux desktop, the Steam Deck, under Proton and in a Windows 11 virtual machine; reports
   from other systems, and from real Windows PCs especially, are welcome.
 

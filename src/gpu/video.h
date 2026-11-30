@@ -29,6 +29,9 @@ void DestroyHostDevice();
 void SetPipelineListPath(const std::filesystem::path& path);
 // The game starting a frame (for NG2_LATENCY_LOG).
 void MarkFrameStart();
+// Called once at Pass 0 entry of each 60 Hz logic frame to advance g_logicFrameCount
+// in lockstep with draw records across 60 FPS, Fixed 120, and VFR modes.
+void OnLogicFrameBegin();
 
 // A full-screen movie's frame (Y, U, V planes, 4:2:0), shown instead of the
 // game's picture while frames keep coming.
@@ -47,6 +50,8 @@ void OnClear(uint32_t device, uint32_t rectCount, const int32_t (*rects)[4], uin
 void OnResolve(uint32_t device, uint32_t flags, uint32_t sourceRect, uint32_t destTexture,
                uint32_t destPoint, uint32_t clearColor, float clearZ, uint32_t clearStencil);
 void OnSwap(uint32_t device, uint32_t frontBuffer);
+// Whether a frame is presented before the D3D library's Swap (Input Latency Low, Lowest) or after it.
+bool PresentsBeforeSwapWait();
 void OnCreateShader(uint32_t object, uint32_t container, bool pixel);
 void OnDraw(uint32_t device, uint32_t primitive, uint32_t startVertex, uint32_t count,
             bool indexed, uint32_t startIndex);
@@ -57,6 +62,10 @@ void OnBeginVertices(uint32_t device, uint32_t primitive, uint32_t vertexCount, 
 void OnBeginIndexedVertices(uint32_t device, uint32_t primitive, uint32_t baseVertex,
                             uint32_t vertexCount, uint32_t indexCount, bool wideIndices,
                             uint32_t stride, uint32_t indexData, uint32_t vertexData);
+// Called from sub_83767A10 hook with D3D's 64-bit MSB-first float-constant
+// dirty mask (each bit = one 64B block at srcPtr) so BeginRecord skips clean
+// constant blocks.
+void OnDirtyFloatConstants(uint32_t device, uint64_t mask, uint32_t srcPtr);
 
 // The draw worker (NG2_DRAW_WORKER=1, video.cpp): the calls recorded so far
 // (0 when it's off), and a wait until the worker has replayed that many. The
@@ -64,6 +73,30 @@ void OnBeginIndexedVertices(uint32_t device, uint32_t primitive, uint32_t baseVe
 uint64_t RecordedCalls();
 
 void WaitForRecordedCalls(uint64_t records);
+
+// Pending Swap count on DrawWorker and estimated per-pass pacing duration (ns)
+// for aligning VFR interpolation timestamps with the presentation timeline.
+uint32_t DrawWorkerPendingSwaps();
+int64_t DrawWorkerStepNs();
+
+// End-to-end backend presentation telemetry shared with high_fps for VFR
+// continuous presentation-domain alpha/dt estimation and FIFO loop gating.
+struct VfrPresentTelemetry {
+  int64_t lastPresentEndNs = 0;       // SteadyNs of most recent completed present
+  int64_t lastPresentAnchorNs = 0;    // PLL-smoothed present phase anchor (ns)
+  int64_t lastFirstPassPresentNs = 0; // SteadyNs when Pass 0 sampled 0x84C55B50 in Present()
+  int64_t nextPaceNs = 0;             // Scheduled PaceVfrPresent target (0 if uncapped/FIFO-bypassed)
+  int64_t renderPresentPeriodNs = 0;  // EMA of actual end-to-end present intervals (ns)
+  int64_t renderActiveWorkNs = 0;     // EMA of acquire+blit+submit+present duration (excl. pace sleep)
+  int64_t drawWorkerWorkNs = 0;       // DrawWorker avgSwapWorkNs (0 when disabled)
+  uint32_t inFlightPresents = 0;      // Presents queued to RenderCommands not yet finished
+  uint32_t presentsBeforePace = 0;    // In-flight presents that have not exited PaceVfrPresent yet
+  uint32_t drawWorkerPendingSwaps = 0;// Swaps queued to DrawWorker not yet entered Present()
+  bool drawWorkerActive = false;      // True if DrawWorker is currently active
+  bool fifoPresent = false;           // True if swapchain is currently VK_PRESENT_MODE_FIFO_KHR
+  bool fifoCapBypassed = false;       // True when FIFO handles cap (cap >= displayHz - 0.5)
+};
+VfrPresentTelemetry GetVfrPresentTelemetry();
 
 // Under gamescope, where frames' times on screen are reported unevenly (video.cpp).
 bool UnderGamescope();
@@ -80,16 +113,22 @@ bool DrainRequested();
 // The display's last refresh and period (steady_clock ns), from the
 // presents reaching the screen; false unless steady and recent.
 bool DisplayRefresh(int64_t* lastNs, int64_t* periodNs);
+// The display mode's refresh period (SDL), 0 if not known yet.
+int64_t ModeRefreshNs();
+// The display mode's refresh rate in Hz (SDL), 0.0 if not known yet.
+double DisplayModeHz();
 // With V-Sync FIFO, the display's queue has run dry: the last half second's
 // swapchain acquires didn't block (native_gpu.cpp's timer refills it).
 bool PresentQueueDrained();
 // The app's window context, for the display queries that must run on its thread.
 void SetAppContext(rex::ui::WindowedAppContext* context);
 int64_t DisplayClockNow();
-// NG2_LATENCY_LOG: the main thread read the pad; the render thread took the
-// frame (the handoff).
+// NG2_LATENCY_LOG: the main thread read the pad; it started the render thread
+// on a frame (the one of the update before).
 void NoteInputRead();
-void NoteFrameTaken();
+void NoteFrameKicked();
+// (a sub-frame of 120 FPS / Variable: its input poll, for the picture it draws)
+void NoteSubFrameInput();
 
 // NG2_PROFILE: time the game's threads spend waiting, by kind: the main loop
 // for the render thread to take a frame, the render thread for the next frame,
