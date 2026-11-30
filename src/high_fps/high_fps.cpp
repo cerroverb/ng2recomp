@@ -763,11 +763,11 @@ bool LatchVfrContinueAfterSwap(bool mightLoop, int64_t queuedSwapWaitNs, bool fi
     if (backendNs >= 13'000'000LL) {
       // Approaching the 60 Hz (16.67 ms) cliff: reserve a full backend period so
       // Pass 1 never stalls into the next logic window and causes 30 TPS slow-mo.
-      marginNs = std::max(marginNs, backendNs + 300'000LL);
+      marginNs = std::max<int64_t>(marginNs, backendNs + 300'000LL);
     } else if (actualFifo && backendNs >= 12'000'000LL) {
       marginNs = std::max(marginNs, (backendNs * 2) / 3);
     } else if (!actualFifo && queuedSwapWaitNs > 0) {
-      marginNs = std::max(marginNs, queuedSwapWaitNs / 2 + 300'000LL);
+      marginNs = std::max<int64_t>(marginNs, queuedSwapWaitNs / 2 + 300'000LL);
     }
     // Under healthy 120+ Hz FIFO (backendNs < 12.0 ms), marginNs stays at frontNeedNs + 0.5 ms
     // (~2.5 ms) so Pass 0 returning slightly past 8.04 ms does not false-kill Pass 1.
