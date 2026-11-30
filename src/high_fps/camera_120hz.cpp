@@ -1,6 +1,6 @@
 // ng2 - Ninja Gaiden II static recompilation
 //
-// Native 120 Hz decoupled camera stepping and matrix injection:
+// High FPS: the camera of each sub-frame, blended between ticks:
 // - Records clean 60 Hz logic snapshots Cam[n-1] and Cam[n] around sub_822FA8C8.
 // - On render-thread Sub-Frame 0 (alpha=0.5) and Sub-Frame 1 (alpha=1.0):
 //   * Free follow-camera mode (Vanilla, Modern Camera, and OT/UT Free Camera):

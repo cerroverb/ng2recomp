@@ -1,6 +1,6 @@
 // ng2 - Ninja Gaiden II static recompilation
 //
-// Native 120 FPS state machine and render-thread sub-frame isolation.
+// High FPS state machine and render-thread sub-frame isolation.
 
 #include "high_fps/high_fps.h"
 
@@ -159,7 +159,7 @@ uint32_t g_recoveryStreak = 0;
 
 bool OverloadGuardEnabled() {
   static const bool on = [] {
-    const char* v = std::getenv("NG2_NATIVE_120FPS_NO_GUARD");
+    const char* v = std::getenv("NG2_HIGH_FPS_NO_GUARD");
     return !(v && v[0] == '1');
   }();
   return on;
@@ -445,7 +445,7 @@ RateMode CurrentRateMode() {
         return int(RateMode::kOff60);
       }
     }
-    if (const char* v = std::getenv("NG2_NATIVE_120FPS"); v && v[0]) {
+    if (const char* v = std::getenv("NG2_HIGH_FPS"); v && v[0]) {
       return v[0] == '1' ? int(RateMode::kFixed120) : int(RateMode::kOff60);
     }
     return -1;

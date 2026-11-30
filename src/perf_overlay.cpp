@@ -436,18 +436,18 @@ REX_HOOK_RAW(sub_822F0EF8) {
   if (g_seconds >= 0.5 || g_shown.empty()) {
     double logicFps = (g_frames && g_seconds > 0.0) ? double(g_frames) / g_seconds : 0.0;
     double frameTime = g_frames ? g_seconds / g_frames : 0.0;
-    // With native 120 FPS or frame interpolation, show the real presented rate.
+    // With the sub-frames (120 FPS, Variable) or frame interpolation, show the real presented rate.
     static uint64_t lastPictures = 0;
     uint64_t pictures = ng2::video::PicturesPresented();
     bool havePictures = lastPictures && pictures > lastPictures && g_seconds > 0.0;
-    bool native120 = ng2::high_fps::IsActive();
-    if ((native120 || ng2::video::InterpolationOn()) && havePictures) {
+    bool highFps = ng2::high_fps::IsActive();
+    if ((highFps || ng2::video::InterpolationOn()) && havePictures) {
       frameTime = g_seconds / double(pictures - lastPictures);
     }
     lastPictures = pictures;
     std::string text;
     if (frameTime > 0.0) {
-      if (native120 && logicFps > 0.0) {
+      if (highFps && logicFps > 0.0) {
         text = fmt::format("{:.0f} FPS ({:.0f} TPS)  {:.1f} ms", 1.0 / frameTime, logicFps,
                            frameTime * 1000.0);
       } else {

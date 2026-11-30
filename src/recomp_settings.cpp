@@ -121,8 +121,8 @@ constexpr uint32_t kPlayTimeName = 0x2F;
 constexpr std::u16string_view kAllWeaponsNote = u"Weapons given stay in your saves, even turned off.";
 constexpr std::u16string_view kInterpNote = u"Experimental: pictures between the game's frames.";
 // Frame Rate's description (high_fps/high_fps.cpp).
-constexpr std::u16string_view kNative120Note =
-    u"Experimental: 60 Hz game logic with fixed 120 FPS or Variable (VFR) rendering.";
+constexpr std::u16string_view kFrameRateNote =
+    u"Experimental: the game runs at 60; frames between are drawn from blended game state.";
 // VFR FPS Limit's description (high_fps/high_fps.cpp).
 constexpr std::u16string_view kVfrLimitNote = u"Frame rate cap for Variable (VFR) mode.";
 // The Options table's ids that can give our texts (g_overrides).
@@ -1683,7 +1683,7 @@ std::u16string_view NoteOf(std::string_view name) {
       {"input_latency", u"Low: no finished frame waits for the screen, a refresh or two less delay (not with interpolation)."},
       {"frame_pacing", u"Auto times frames to the display, Timer to the game's clock."},
       {"frame_interpolation", kInterpNote},
-      {"frame_rate_mode", kNative120Note},
+      {"frame_rate_mode", kFrameRateNote},
       {"vfr_fps_limit", kVfrLimitNote},
       {"show_fps", u"The frame rate in a corner of the screen."},
       {"button_prompts", u"Auto follows the controller or keyboard in use."},

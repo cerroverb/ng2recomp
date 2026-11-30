@@ -1,6 +1,6 @@
 // ng2 - Ninja Gaiden II static recompilation
 //
-// Native 120 FPS decoupled rendering (60 Hz deterministic game logic +
+// High FPS: hybrid rendering (60 Hz deterministic game logic +
 // 120 Hz render thread sub-frames). Phase 1: base state machine, VBlank
 // separation, and render-thread double-pass side-effect isolation.
 
@@ -14,7 +14,7 @@ namespace ng2::high_fps {
 enum class RateMode : int32_t {
   kOff60 = 0,     // Original 60 FPS
   kFixed120 = 1,  // Fixed 120 FPS (compatibility / reference mode)
-  kVariable = 2,  // Native Variable Frame Rate (60~240+ FPS / 144Hz / VRR)
+  kVariable = 2,  // Variable Frame Rate (60~240+ FPS / 144Hz / VRR), interpolated sub-frames
 };
 
 enum class Phase { kDisabled, kSubFrame0, kSubFrame1 };
@@ -127,7 +127,7 @@ uint32_t TranslateLogicVblank(uint32_t devVblankCount);
 
 // Records the D3D PresentInterval packed into sub_8375FD30 (0x8376A380) so
 // in-engine 30 fps cutscenes that throttle via device+13580 >= 2 instead of
-// 0x84C5342C keep 30 Hz logic pacing when native pacing overrides r28.
+// 0x84C5342C keep 30 Hz logic pacing when the high-FPS pacing overrides r28.
 void NoteD3dPresentInterval(uint32_t interval);
 
 // True when dynamic overload protection has temporarily degraded R -> 1 (60 Hz)

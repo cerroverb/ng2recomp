@@ -1,6 +1,6 @@
 // ng2 - Ninja Gaiden II static recompilation
 //
-// Native 120 Hz camera stepping & projection synchronization for decoupled rendering:
+// High FPS: the camera of each sub-frame and its projection for the sub-frames:
 // - Captures 60 Hz logical camera snapshots Cam[n-1] and Cam[n] at sub_822FA8C8.
 // - Before Sub-Frame 0 (alpha=0.5) and Sub-Frame 1 (alpha=1.0) on the render thread:
 //   * Free Follow Camera mode (Vanilla sub_823039D0, Modern sub_83A8FCB8, and

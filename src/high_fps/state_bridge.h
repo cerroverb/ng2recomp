@@ -1,7 +1,7 @@
 // ng2 - Ninja Gaiden II static recompilation
 //
 // Phase 3: Deterministic state snapshot bridge & geometry-preserving
-// skeletal/pose interpolation for decoupled native 120 FPS rendering.
+// skeletal/pose interpolation for the high-FPS sub-frames.
 //
 // Captures consistent end-of-logic-frame snapshots S[n] at sub_822F0CA8
 // while retaining S[n-1], verifies entity slot / model / displacement continuity,

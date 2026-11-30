@@ -70,7 +70,7 @@ name = "Ng2FrameWait"
 address = 0x822F0C68
 name = "Ng2VblankWait"
 
-# Native 120Hz render thread double-pass loop (src/frame_wait.cpp, src/high_fps/).
+# High FPS: the render thread's loop run again for sub-frames (src/frame_wait.cpp, src/high_fps/).
 [[midasm_hook]]
 address = 0x822F1880
 name = "Ng2RenderSubFrameBegin"

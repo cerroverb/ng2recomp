@@ -1,7 +1,7 @@
 // ng2 - Ninja Gaiden II static recompilation
 //
 // 120 Hz host input sampling, button edge latching, and sub-frame camera
-// look delta distribution for decoupled native 120 FPS rendering.
+// look delta distribution for the high-FPS sub-frames.
 
 #pragma once
 
