@@ -196,7 +196,7 @@ each defaults to the game's own behaviour.
   game over menu); Auto Chapter Screen (chapter cards and mission briefings go on by themselves);
   More Blood (twice the blood sprays and stains)
 - **Gameplay**: Input Latency (Original, the default: each frame shown after the game's wait for the vblank,
-  as on the console; Low: shown as soon as it is drawn, about 14 ms sooner; Lowest: also no finished
+  as on the console; Low: shown as soon as it is drawn, up to a refresh sooner (about 14 ms on a 165 Hz display); Lowest: also no finished
   frame waits for the screen, which needs VK_KHR_present_wait; under gamescope, as in the Steam Deck's
   Game Mode, that needs VK_EXT_present_timing, which SteamOS has from 3.10, and acts as Low without it); Unlock Difficulties (every path in New Game and Mission Mode, at once
   either way); Modern Camera (Master Edition's camera, from the modern versions of the game: a

@@ -8348,7 +8348,9 @@ void DisplayClockThread() {
 // the console must: Original). NG2_TEST_SWAP_LATE=1: after it whatever the setting.
 bool PresentsBeforeSwapWait() {
   static const bool late = TestSwitch("NG2_TEST_SWAP_LATE", "1");
-  return !late && REXCVAR_GET(input_latency_level) >= 1;
+  // (not with 120 FPS: the flip's steps would wait for each pass's present,
+  // and the passes have their own pacing)
+  return !late && REXCVAR_GET(input_latency_level) >= 1 && !ng2::high_fps::Enabled();
 }
 
 void NoteInputRead() {
@@ -8515,7 +8517,7 @@ bool GamescopeUntimed() {
   if (logged.exchange(timed ? 1 : 0) != (timed ? 1 : 0)) {
     REXLOG_INFO("video: under gamescope {}; Frame Pacing Auto acts as Timer",
                 timed ? "with present timing: Input Latency Lowest on (it locks the vblanks to the display)"
-                      : "without present timing: Input Latency Lowestest acts as Low");
+                      : "without present timing: Input Latency Lowest acts as Low");
   }
   return !timed;
 }

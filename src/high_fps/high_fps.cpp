@@ -469,19 +469,23 @@ bool CanUseFixed120() {
   if (testRefresh120) {
     return true;
   }
+  // (a display that shows 120 pictures a second: below 119 Hz the two
+  // passes of a tick took longer than the tick and the game ran at 50-57
+  // ticks a second, slow motion, under the overload guard's limit. With
+  // V-Sync off the passes aren't held to the display.)
   int32_t presentMode = REXCVAR_GET(present_mode);
-  if (!REXCVAR_GET(vsync) || presentMode == 0 || presentMode == 2) {
+  if (!REXCVAR_GET(vsync) || presentMode == 0) {
     return true;
   }
-  if (ng2::video::DisplayModeHz() > 63.0) {
-    return true;
+  if (const double hz = ng2::video::DisplayModeHz(); hz > 0.0) {
+    return hz >= 119.0;
   }
   int64_t refreshNs = 0, periodNs = 0;
   if (ng2::video::DisplayRefresh(&refreshNs, &periodNs) && periodNs > 0) {
-    return periodNs <= 8'695'652;
+    return periodNs <= 8'403'361;
   }
   if (int64_t modePeriodNs = ng2::video::ModeRefreshNs(); modePeriodNs > 0) {
-    return modePeriodNs <= 8'695'652;
+    return modePeriodNs <= 8'403'361;
   }
   return false;
 }

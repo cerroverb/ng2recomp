@@ -39,6 +39,9 @@ REX_HOOK_RAW(sub_822FE8B8) {
   PPCContext saved = ctx;
   ctx.r3.u64 = slot;
   __imp__sub_822FEA10(ctx, base);
+  const auto fpscr = ctx.fpscr;  // (the host's float mode as the step left it)
   ctx = saved;
+  ctx.fpscr = fpscr;
+  ctx.fpscr.disableFlushModeUnconditional();  // (as the loop's own call is followed)
   ctx.r3.u64 = 0;
 }
