@@ -453,7 +453,12 @@ RateMode CurrentRateMode() {
   if (envMode >= 0) {
     return RateMode(envMode);
   }
-  return RateMode(std::clamp(REXCVAR_GET(frame_rate_mode), 0, 2));
+  // (Variable isn't offered yet: its pacing on a fixed-refresh display locks
+  // to half the refresh after a minute or so, and the game's ticks drop to
+  // 55-57 a second at times. A setting of 2 from a test build is 60 FPS;
+  // NG2_VFR=1 still runs it.)
+  const int32_t mode = REXCVAR_GET(frame_rate_mode);
+  return mode == 1 ? RateMode::kFixed120 : RateMode::kOff60;
 }
 
 bool CanUseFixed120() {

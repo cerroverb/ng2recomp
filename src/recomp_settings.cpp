@@ -237,7 +237,8 @@ constexpr Setting kSettings[] = {
     {u"Achievement Notifications", {u"On", u"Off"}, 2, "achievement_notifications", Kind::kOnOff},
     // Frame Rate mode: 0 = 60 FPS, 1 = 120 FPS (Fixed), 2 = Variable (VFR)
     // (high_fps/high_fps.cpp; mutually exclusive with Frame Interpolation).
-    {u"Frame Rate", {u"60 FPS", u"120 FPS (Fixed)", u"Variable (VFR)"}, 3, "frame_rate_mode", Kind::kLevel},
+    // (Variable, 2, not offered until its pacing is fixed: NG2_VFR=1 still runs it)
+    {u"Frame Rate", {u"60 FPS", u"120 FPS"}, 2, "frame_rate_mode", Kind::kLevel},
     // VFR frame rate cap (high_fps/high_fps.cpp).
     {u"VFR FPS Limit",
      {u"Unlimited", u"120 FPS", u"144 FPS", u"165 FPS", u"240 FPS", u"Display - 3 (VRR)"},
@@ -311,7 +312,7 @@ constexpr Page kPages[] = {
     {u"Graphics", 1, 0x2BB0,
      {{Row(0), Row(37), Row(3), Row(1), Row(21), Row(33), Row(30), Row(2), Row(20)}},
      9},
-    {u"Display", 2, 0x1CC0, {{Row(4), Row(5), Row(14), Row(6), Row(28), Row(39), Row(40), Row(29)}}, 8},
+    {u"Display", 2, 0x1CC0, {{Row(4), Row(5), Row(14), Row(6), Row(28), Row(39), Row(29)}}, 7},
     {u"Interface", 4, 0x26A0,
      {{Row(19), Row(23), Row(22), Row(7), Row(15), Row(16), Row(38)}},
      7},
@@ -2539,6 +2540,14 @@ void ng2::recomp_settings::ApplyWindowAtStart() {
       SetSetting("present_mode", "0");
     }
     SetSetting("vsync", "true");
+    if (!g_configPath.empty()) {
+      SaveSettings();
+    }
+    g_written.clear();
+  }
+  // frame_rate_mode 2 (Variable) from a test build: not offered, 60 FPS.
+  if (GetSetting("frame_rate_mode") == "2") {
+    SetSetting("frame_rate_mode", "0");
     if (!g_configPath.empty()) {
       SaveSettings();
     }
