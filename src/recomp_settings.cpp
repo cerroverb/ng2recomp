@@ -846,8 +846,9 @@ void SetValue(const Setting& setting, uint32_t value) {
       // exclusive; on a 60 Hz V-Synced display 120 FPS (Fixed) is a no-op.
       if (std::string_view(setting.name) == "frame_interpolation" && value != 0) {
         SetSetting("frame_rate_mode", "0");
-      } else if (std::string_view(setting.name) == "frame_rate_mode" && value != 0 &&
-                 (value != 1 || ng2::high_fps::CanUseFixed120())) {
+      } else if (std::string_view(setting.name) == "frame_rate_mode" && value != 0) {
+        // (also when 120 FPS is unavailable here: it comes on by itself once it
+        // is available, and Frame Interpolation would then show On while off)
         SetSetting("frame_interpolation", "0");
       }
       break;
