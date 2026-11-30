@@ -88,6 +88,7 @@ configure_file("${CMAKE_CURRENT_BINARY_DIR}/app_icon_data.cpp.in"
 set(NG2_SOURCES
     src/main.cpp
     src/camera.cpp
+    src/screen_shake.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/camera_records.cpp"
     src/gpu/video.cpp
     src/gpu/interp.cpp

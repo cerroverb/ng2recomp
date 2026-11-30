@@ -245,6 +245,8 @@ constexpr Setting kSettings[] = {
      6,
      "vfr_fps_limit",
      Kind::kVfrLimit},
+    // The camera's shakes on hits and explosions (screen_shake.cpp; Graphics).
+    {u"Screen Shake", {u"On", u"Off"}, 2, "screen_shake", Kind::kOnOff},
 };
 // The window sizes for the chosen aspect ratio.
 const WindowSize* WindowSizes() {
@@ -310,8 +312,8 @@ constexpr PageRow Row(uint32_t setting) {
 }
 constexpr Page kPages[] = {
     {u"Graphics", 1, 0x2BB0,
-     {{Row(0), Row(37), Row(3), Row(1), Row(21), Row(33), Row(30), Row(2), Row(20)}},
-     9},
+     {{Row(0), Row(37), Row(3), Row(1), Row(21), Row(33), Row(30), Row(2), Row(20), Row(41)}},
+     10},
     {u"Display", 2, 0x1CC0, {{Row(4), Row(5), Row(14), Row(6), Row(28), Row(39), Row(29)}}, 7},
     {u"Interface", 4, 0x26A0,
      {{Row(19), Row(23), Row(22), Row(7), Row(15), Row(16), Row(38)}},
@@ -1697,6 +1699,7 @@ std::u16string_view NoteOf(std::string_view name) {
       {"skip_intro", u"Straight to the title screen."},
       {"modern_camera", u"The camera of Master Edition."},
       {"free_camera_ot_ut", u"Move the camera during Obliteration and Ultimate Techniques."},
+      {"screen_shake", u"Off: the camera doesn't shake on hits, finishers and explosions."},
       {"more_blood", u"Twice the blood sprays and stains."},
       {"achievement_notifications", u"An unlocked achievement shown in the bottom right corner."},
       {"fullscreen", u"Borderless and Fullscreen cover the whole screen."},

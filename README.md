@@ -171,7 +171,7 @@ each defaults to the game's own behaviour.
   scales); Normal Map Filtering (the game's, or trilinear: normal maps filtered between their mip
   levels too, so no bands slide over lit surfaces); Shadows (the game's, or Hi-Res: the 1024x1024 shadow map in fights
   too, where the game drops to 512x512); Bloom (on, reduced, off); Post-Effects (off: no blur, no white
-  flashes)
+  flashes); Screen Shake (off: the camera doesn't shake on hits, finishers and explosions)
 - **Display**: Window Mode (windowed, borderless, fullscreen) and Window Size; Aspect Ratio (16:9,
   16:10, 21:9, 32:9, 4:3); V-Sync (Off, FIFO, Mailbox, Adaptive; a mode the driver lacks falls back
   to FIFO); Frame Pacing (Timer, the game's own 60 Hz clock, or Auto: the game's frames on the
