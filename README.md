@@ -36,6 +36,7 @@ is supported and optional: it can be added on the first start or later.
   costumes, all weapons and ninpo, all crystal skulls, max health and ninpo
 - Low input latency and frame pacing on the display's own refreshes (options)
 - Frame Interpolation (experimental): higher frame rates while the game logic stays at 60 Hz
+- 120 FPS (experimental): the game's renderer draws an extra frame between each of its 60 Hz ticks
 - Mods: game files replaced by files in a mods folder, nothing of the game's changed
 - Render pipelines made in the background and remembered between sessions, so new areas don't
   stutter; the game's movies decoded on the PC (FFmpeg)
@@ -181,7 +182,9 @@ each defaults to the game's own behaviour.
   Timer). Timer is the default: use it on a variable-refresh display, G-Sync or FreeSync.
   In the Steam Deck's Game Mode (and any game run through gamescope) Auto acts as Timer: there it
   gave me uneven frame pacing. Input Latency Lowest there keeps the game's frames on the display's
-  refreshes by itself, whichever Frame Pacing is set
+  refreshes by itself, whichever Frame Pacing is set; Frame Rate (60 FPS, or 120 FPS, experimental:
+  the game's renderer draws an extra frame between each of the game's 60 Hz ticks, from game state
+  blended between the ticks; it turns Frame Interpolation off, and Frame Interpolation turns it off)
 - **Cheats**: Infinite Health; Infinite Ninpo (each cast's ninpo filled back); One Hit Kill (any
   hit that does damage kills the enemy); Instant Charge (Ultimate Techniques charge at once); Unlock Costumes;
   All Weapons and Ninpo (Level 1 or 3: every melee and projectile weapon, ninpo and ammo, given at a
@@ -299,6 +302,8 @@ Bugs the original game has too, fixed here:
 - Frame Interpolation (experimental): some objects or effects can flicker or judder. It is meant for
   displays above 60 Hz and adds a little input latency. It is off in cutscenes for now, which play at
   the game's own rate, until the problems it causes there are solved. Please report any issues with it.
+- 120 FPS (experimental) still has some issues: on quick moves like a jump or a fast turn, some
+  elements of Ryu can look stuck in a different position for a moment. Please report any others.
 - Tested on a Linux desktop, the Steam Deck, under Proton and in a Windows 11 virtual machine; reports
   from other systems, and from real Windows PCs especially, are welcome.
 

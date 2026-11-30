@@ -190,9 +190,14 @@ devices, and none of the player's settings or saves.
   menu: d-pad up, then up, left and A equips the bow.
 - `NG2_MOVIES=xmedia`: the game's own movie player instead of FFmpeg; `NG2_MOVIE_TRACE=1` logs it.
 - `NG2_PAD_LIVE=<file>`: presses each line appended to the file.
-- `NG2_VFR=1`/`0` and `NG2_HIGH_FPS=1`/`0`: override `frame_rate_mode` (Variable VFR vs fixed
-  120 FPS; fixed 120 FPS stays disabled on 60 Hz V-Synced displays). `NG2_VFR_CAP=<fps>`: override
-  `vfr_fps_limit` (`-1` auto caps at refresh - 3 Hz when > 63 Hz; `0` uncapped).
+- High FPS (`frame_rate_mode`: 0 60 FPS, 1 120 FPS; src/high_fps/): the game's render thread loop run
+  again for sub-frames between its 60 Hz ticks, with camera, poses and bones blended between the
+  ticks. 120 FPS needs a display of 119 Hz or more with V-Sync on (any with V-Sync off). Variable (2)
+  isn't offered until its pacing is fixed (it locks to half the refresh after a minute or so on a
+  fixed-refresh display, and the ticks drop to 55-57 a second at times); a saved 2 becomes 0.
+  `NG2_VFR=1`/`0` and `NG2_HIGH_FPS=1`/`0` override the setting (Variable still runs with
+  `NG2_VFR=1`). `NG2_VFR_CAP=<fps>`: override `vfr_fps_limit` (`-1` auto caps at refresh - 3 Hz
+  when > 63 Hz; `0` uncapped).
   `NG2_HIGH_FPS_NO_GUARD=1`: disable the fixed-120 overload degrade guard.
   `NG2_CAMERA_120HZ_LOG=1`: log high-FPS sub-frame camera state.
 - `NG2_DRAW_WORKER=1`/`0`: override the draw-recording worker (`src/gpu/video.cpp`; on by default
