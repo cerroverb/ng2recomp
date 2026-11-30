@@ -185,6 +185,23 @@ uint32_t ConsumeUserLocked(rex::input::InputSystem* input, uint32_t userIndex, b
 
 }  // namespace
 
+// Presses and mouse motion caught between ticks and not yet given to the
+// game, dropped when the sub-frames go off: kept, they reached the game the
+// next time they came on, as a press nobody made.
+void DropLatches() {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  for (auto& slot : g_slots) {
+    slot.latchedPress = 0;
+    slot.latchedLtEdge = 0;
+    slot.latchedRtEdge = 0;
+    slot.mouseAccumRx = 0;
+    slot.mouseAccumRy = 0;
+    slot.mouseAccumUsed = false;
+    slot.camMousePendingRx = 0;
+    slot.camMousePendingRy = 0;
+  }
+}
+
 void PollSubFrame(bool /*isSubFrame0*/) {
   if (!ng2::high_fps::IsActive()) {
     return;

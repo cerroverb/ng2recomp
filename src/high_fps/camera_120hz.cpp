@@ -822,7 +822,17 @@ void ApplySubFrameCamera(bool isFirstPass, float alpha, float dtSec) {
   const CameraSnapshot& prev = cut ? g_curr : g_prev;
   const CameraSnapshot& curr = g_curr;
 
-  if (IsFreeFollowEligible(curr)) {
+  // The free follow camera rebuilt from blended angles and distance only
+  // while the player turns it (with their input, half a frame sooner); left
+  // alone it moves on the game's own path, blended as the action camera: the
+  // angles and distance put a sub-frame's camera 20% of the way to the tick
+  // in one place and 110% in another, against characters halfway (ghosts).
+  const input::CameraInputSample peekIn = input::LatestCameraInput();
+  const bool playerTurns = std::abs(ShapeAxisInput(peekIn.rx, peekIn.isMouse, false)) > 1e-4f ||
+                           std::abs(ShapeAxisInput(peekIn.ry, peekIn.isMouse, false)) > 1e-4f ||
+                           std::abs(g_velYaw) > 2e-4f || std::abs(g_velPitch) > 2e-4f ||
+                           std::abs(g_residualYaw) > 1e-4f || std::abs(g_residualPitch) > 1e-4f;
+  if (IsFreeFollowEligible(curr) && playerTurns) {
     const input::CameraInputSample subIn = input::LatestCameraInput();
     const input::LogicInputSample& logIn = curr.logicInput;
 
@@ -1050,8 +1060,10 @@ void ApplySubFrameCamera(bool isFirstPass, float alpha, float dtSec) {
   g_velPitch = 0.0f;
   g_residualYaw = 0.0f;
   g_residualPitch = 0.0f;
-  g_visYaw = curr.yaw;
-  g_visPitch = curr.pitch;
+  // (where this picture's camera points: a turn started on a later pass of the
+  // tick goes on from there, not from the tick's own)
+  g_visYaw = cut ? curr.yaw : LerpAngle(prev.yaw, curr.yaw, alpha);
+  g_visPitch = cut ? curr.pitch : prev.pitch + (curr.pitch - prev.pitch) * alpha;
   g_visInit = true;
   g_lastHandledLogicId = curr.logicFrameId;
 

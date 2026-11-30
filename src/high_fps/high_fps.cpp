@@ -418,7 +418,9 @@ void RestoreSnapshot() {
   Store32(kRenderEndFlagB, g_snapshot.renderEndFlagB);
   Store32(kSwapCounter, g_snapshot.swapCounter);
   Store32(kVblankInterval, g_snapshot.vblankInterval);
-  Store32(kGammaDirty, g_snapshot.gammaDirty);
+  // (set by the game when the brightness changes, from any thread: kept
+  // when set since Pass 0 began, so a change made during the passes isn't lost)
+  Store32(kGammaDirty, ng2::guest::Load32(kGammaDirty) | g_snapshot.gammaDirty);
   Store32(kTileResetFlag, g_snapshot.tileResetFlag);
   if (g_snapshot.ring0Addr) {
     Store64(g_snapshot.ring0Addr, g_snapshot.ring0Count);
@@ -497,7 +499,10 @@ void LatchLogicFrameMode() {
   g_handoffMode.store(int(resolved), std::memory_order_release);
   detail::g_enabledFast.store(enabled, std::memory_order_release);
   detail::g_vfrFast.store(vfr, std::memory_order_release);
-  detail::g_logicActiveFast.store(resolved != RateMode::kOff60, std::memory_order_release);
+  const bool active = resolved != RateMode::kOff60;
+  if (detail::g_logicActiveFast.exchange(active, std::memory_order_acq_rel) && !active) {
+    input::DropLatches();
+  }
 }
 
 bool RefreshVsyncPacingMode(bool* outIsVfr) {
@@ -505,8 +510,10 @@ bool RefreshVsyncPacingMode(bool* outIsVfr) {
   const bool vfr = (raw == RateMode::kVariable);
   const bool fixedCapable = (raw == RateMode::kFixed120) && CanUseFixed120();
   const bool enabled = vfr || fixedCapable;
-  detail::g_enabledFast.store(enabled, std::memory_order_release);
-  detail::g_vfrFast.store(vfr, std::memory_order_release);
+  // (the flags Enabled() and IsVfrActive() read are latched once a logic
+  // frame, LatchLogicFrameMode: set here too, from this thread, they changed
+  // in the middle of a frame on a settings change, and with them the draw
+  // worker, the frame slots and the exclusive mode)
   if (outIsVfr) {
     *outIsVfr = vfr;
   }

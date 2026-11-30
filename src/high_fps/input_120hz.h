@@ -33,6 +33,8 @@ struct LogicInputSample {
 //  - Accumulates mouse deltas (consumed on read by MnkInputDriver) for 60 Hz logic
 //  - Captures the fresh half-frame look delta/stick deflection for 120 Hz camera
 void PollSubFrame(bool isSubFrame0);
+// Clears what PollSubFrame caught and the game hasn't read (the sub-frames going off).
+void DropLatches();
 
 // Returns the latest 120 Hz sub-frame look sample (lock-free copy).
 CameraInputSample LatestCameraInput();

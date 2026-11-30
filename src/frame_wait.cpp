@@ -52,6 +52,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -572,4 +573,110 @@ REX_HOOK_RAW(sub_83834818) {
     }
   }
   __imp__sub_83834818(ctx, base);
+}
+
+// The shadows' light matrices, made on the render thread each pass from the
+// tick's state, which the sub-frames don't blend: sub_8247EAF8 makes the pair
+// the draws read (0x859F0420), sub_8231C948 then the shadow map's own (two
+// pairs and two floats). So every shadow moved at 60 Hz under characters
+// moving at the display's rate: a second image of them, on and off. Each
+// pass now starts them from the last tick's matrices, as the first did, and
+// a sub-frame's result is blended toward this tick's by its alpha.
+namespace {
+struct ShadowRange {
+  uint32_t address, words;
+};
+template <size_t N>
+struct ShadowSetup {
+  const ShadowRange (&ranges)[N];
+  static constexpr uint32_t kMaxWords = 80;
+  // previous: the last tick's own words (unblended: in VFR its last pass may
+  // have been a sub-frame, whose blend is what memory then holds)
+  uint32_t previous[kMaxWords] = {}, current[kMaxWords] = {}, last[kMaxWords] = {};
+  uint64_t tick = ~0ull;
+  bool haveLast = false;
+
+  uint32_t Read(uint32_t* out) const {
+    uint32_t n = 0;
+    for (const auto& r : ranges) {
+      for (uint32_t w = 0; w < r.words; w++) {
+        out[n++] = ng2::guest::Load32(r.address + w * 4);
+      }
+    }
+    return n;
+  }
+  void Write(const uint32_t* in) const {
+    for (const auto& r : ranges) {
+      for (uint32_t w = 0; w < r.words; w++) {
+        const uint32_t be = __builtin_bswap32(*in++);
+        std::memcpy(ng2::guest::Virtual(r.address + w * 4), &be, 4);
+      }
+    }
+  }
+  static float AsFloat(uint32_t w) {
+    float f;
+    std::memcpy(&f, &w, 4);
+    return f;
+  }
+  // (the first range is a matrix: its translation row tells a jump)
+  template <typename Fn>
+  void Run(Fn original) {
+    if (!ng2::high_fps::IsActive()) {
+      haveLast = false;
+      original();
+      return;
+    }
+    if (ng2::high_fps::LogicFrameId() != tick) {
+      tick = ng2::high_fps::LogicFrameId();
+      if (haveLast) {
+        std::memcpy(previous, last, sizeof(previous));
+      } else {
+        Read(previous);
+      }
+    }
+    Write(previous);
+    original();
+    const uint32_t n = Read(current);
+    std::memcpy(last, current, sizeof(last));
+    haveLast = true;
+    const float alpha = ng2::high_fps::SubFrameAlpha();
+    if (alpha >= 0.999f) {
+      return;
+    }
+    float jump = 0.0f;  // (a new room or a cut: shown as it is)
+    for (uint32_t w = 12; w < 15; w++) {
+      jump = std::max(jump, std::abs(AsFloat(current[w]) - AsFloat(previous[w])));
+    }
+    if (!(jump < 8.0f)) {
+      return;
+    }
+    uint32_t blended[kMaxWords];
+    for (uint32_t w = 0; w < n; w++) {
+      // (only what reads as an ordinary float in both: anything else as it is)
+      const float a = AsFloat(previous[w]), b = AsFloat(current[w]);
+      auto plain = [](float f) { return f == 0.0f || (std::isnormal(f) && std::abs(f) < 1e7f); };
+      if (plain(a) && plain(b)) {
+        const float v = a + (b - a) * alpha;
+        std::memcpy(&blended[w], &v, 4);
+      } else {
+        blended[w] = current[w];
+      }
+    }
+    Write(blended);
+  }
+};
+constexpr ShadowRange kDrawnShadowRanges[] = {{0x859F0420, 32}};
+constexpr ShadowRange kShadowMapRanges[] = {{0x859F0180, 32}, {0x859F0310, 32}, {0x859F03DC, 2}};
+ShadowSetup<1> g_drawnShadow{kDrawnShadowRanges};  // (render thread only)
+ShadowSetup<3> g_shadowMap{kShadowMapRanges};
+}  // namespace
+
+REX_EXTERN(__imp__sub_8247EAF8);
+REX_HOOK_RAW(sub_8247EAF8) {
+  g_drawnShadow.Run([&] { __imp__sub_8247EAF8(ctx, base); });
+}
+
+REX_EXTERN(__imp__sub_8231C948);
+REX_HOOK_RAW(sub_8231C948) {
+  g_shadowMap.Run([&] { __imp__sub_8231C948(ctx, base); });
 }
