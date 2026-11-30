@@ -244,8 +244,7 @@ void PollSubFrame(bool /*isSubFrame0*/) {
 
   // Refresh latency tracking per 120 Hz sub-frame so NG2_LATENCY_LOG=1 measures
   // true sub-frame sample -> present -> screen latency for both Sub-Frame 0 & 1.
-  ng2::video::NoteInputRead();
-  ng2::video::NoteFrameTaken();
+  ng2::video::NoteSubFrameInput();
 }
 
 CameraInputSample LatestCameraInput() {

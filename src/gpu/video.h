@@ -50,6 +50,8 @@ void OnClear(uint32_t device, uint32_t rectCount, const int32_t (*rects)[4], uin
 void OnResolve(uint32_t device, uint32_t flags, uint32_t sourceRect, uint32_t destTexture,
                uint32_t destPoint, uint32_t clearColor, float clearZ, uint32_t clearStencil);
 void OnSwap(uint32_t device, uint32_t frontBuffer);
+// Whether a frame is presented before the D3D library's Swap (Input Latency Low, Lowest) or after it.
+bool PresentsBeforeSwapWait();
 void OnCreateShader(uint32_t object, uint32_t container, bool pixel);
 void OnDraw(uint32_t device, uint32_t primitive, uint32_t startVertex, uint32_t count,
             bool indexed, uint32_t startIndex);
@@ -121,10 +123,12 @@ bool PresentQueueDrained();
 // The app's window context, for the display queries that must run on its thread.
 void SetAppContext(rex::ui::WindowedAppContext* context);
 int64_t DisplayClockNow();
-// NG2_LATENCY_LOG: the main thread read the pad; the render thread took the
-// frame (the handoff).
+// NG2_LATENCY_LOG: the main thread read the pad; it started the render thread
+// on a frame (the one of the update before).
 void NoteInputRead();
-void NoteFrameTaken();
+void NoteFrameKicked();
+// (a sub-frame of 120 FPS / Variable: its input poll, for the picture it draws)
+void NoteSubFrameInput();
 
 // NG2_PROFILE: time the game's threads spend waiting, by kind: the main loop
 // for the render thread to take a frame, the render thread for the next frame,

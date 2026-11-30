@@ -180,7 +180,7 @@ each defaults to the game's own behaviour.
   Windows, where the driver lacks it (AMD), it follows the monitor's own refreshes; else it runs as
   Timer). Timer is the default: use it on a variable-refresh display, G-Sync or FreeSync.
   In the Steam Deck's Game Mode (and any game run through gamescope) Auto acts as Timer: there it
-  gave me uneven frame pacing. Input Latency Low there keeps the game's frames on the display's
+  gave me uneven frame pacing. Input Latency Lowest there keeps the game's frames on the display's
   refreshes by itself, whichever Frame Pacing is set
 - **Cheats**: Infinite Health; Infinite Ninpo (each cast's ninpo filled back); One Hit Kill (any
   hit that does damage kills the enemy); Instant Charge (Ultimate Techniques charge at once); Unlock Costumes;
@@ -195,9 +195,10 @@ each defaults to the game's own behaviour.
 - **Extras**: Skip Intro; Skip Cutscenes (any, watched or not); Skip Death Screen (straight to the
   game over menu); Auto Chapter Screen (chapter cards and mission briefings go on by themselves);
   More Blood (twice the blood sprays and stains)
-- **Gameplay**: Input Latency (Low: no finished frame waits for the screen; needs
-  VK_KHR_present_wait; under gamescope, as in the Steam Deck's Game Mode, it needs
-  VK_EXT_present_timing, which SteamOS has from 3.10, and acts as Standard without it); Unlock Difficulties (every path in New Game and Mission Mode, at once
+- **Gameplay**: Input Latency (Original, the default: each frame shown after the game's wait for the vblank,
+  as on the console; Low: shown as soon as it is drawn, about 14 ms sooner; Lowest: also no finished
+  frame waits for the screen, which needs VK_KHR_present_wait; under gamescope, as in the Steam Deck's
+  Game Mode, that needs VK_EXT_present_timing, which SteamOS has from 3.10, and acts as Low without it); Unlock Difficulties (every path in New Game and Mission Mode, at once
   either way); Modern Camera (Master Edition's camera, from the modern versions of the game: a
   freer camera that follows less tightly); OT/UT Free Camera
   (the camera stays under your control during Obliteration Techniques, Ultimate Techniques and

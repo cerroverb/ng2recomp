@@ -119,7 +119,7 @@ constexpr uint32_t kCategoryNames[] = {0x00, 0x01, 0x97, 0x03, 0x02, 0x04, 0x05,
 constexpr uint32_t kPlayTimeName = 0x2F;
 // Notes under the panel (NoteOf).
 constexpr std::u16string_view kAllWeaponsNote = u"Weapons given stay in your saves, even turned off.";
-constexpr std::u16string_view kInterpNote = u"Experimental: pictures between the game's frames.";
+constexpr std::u16string_view kInterpNote = u"Experimental: pictures blended from the game's last two frames.";
 // Frame Rate's description (high_fps/high_fps.cpp).
 constexpr std::u16string_view kFrameRateNote =
     u"Experimental: the game draws extra frames itself, between its 60 Hz ticks.";
@@ -207,7 +207,7 @@ constexpr Setting kSettings[] = {
     {u"All Crystal Skulls", {u"On", u"Off"}, 2, "cheat_all_skulls", Kind::kOnOff},
     {u"Max HP and Ninpo", {u"On", u"Off"}, 2, "cheat_max_health_ninpo", Kind::kOnOff},
     // The renderer's wait for the screen (gpu/video.cpp).
-    {u"Input Latency", {u"Standard", u"Low"}, 2, "input_latency", Kind::kLevel},
+    {u"Input Latency", {u"Original", u"Low", u"Lowest"}, 3, "input_latency_level", Kind::kLevel},
     // The guest's vblanks on the display's refreshes (gpu/native_gpu.cpp).
     {u"Frame Pacing", {u"Auto", u"Timer"}, 2, "frame_pacing", Kind::kLevel},
     // Pictures made between the game's frames: one each refresh of the
@@ -1681,7 +1681,7 @@ std::u16string_view NoteOf(std::string_view name) {
       {"aspect_ratio", u"The picture's shape. Window Size follows it."},
       {"windowed_width", u"The window's size when windowed."},
       {"present_mode", u"Off can tear. FIFO waits for each refresh."},
-      {"input_latency", u"Low: no finished frame waits for the screen, a refresh or two less delay (not with interpolation)."},
+      {"input_latency_level", u"Low: frames shown as soon as drawn. Lowest: also none queued for the screen."},
       {"frame_pacing", u"Auto times frames to the display, Timer to the game's clock."},
       {"frame_interpolation", kInterpNote},
       {"frame_rate_mode", kFrameRateNote},
@@ -2548,6 +2548,17 @@ void ng2::recomp_settings::ApplyWindowAtStart() {
   // frame_rate_mode 2 (Variable) from a test build: not offered, 60 FPS.
   if (GetSetting("frame_rate_mode") == "2") {
     SetSetting("frame_rate_mode", "0");
+    if (!g_configPath.empty()) {
+      SaveSettings();
+    }
+    g_written.clear();
+  }
+  // input_latency from before 0.9.4 (0 Standard, 1 Low): its Low is Lowest now.
+  if (GetSetting("input_latency") == "1") {
+    if (rex::cvar::GetFlagSource("input_latency_level") == rex::cvar::Source::kDefault) {
+      SetSetting("input_latency_level", "2");
+    }
+    SetSetting("input_latency", "0");
     if (!g_configPath.empty()) {
       SaveSettings();
     }

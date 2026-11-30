@@ -358,8 +358,17 @@ REX_HOOK_RAW(sub_8376AA48) {
   if (uint32_t(ctx.lr) != kKeepAlive) {
     lastGameSwapNs.store(now, std::memory_order_relaxed);
   }
+  // Input Latency Low and Lowest: the frame goes to the screen before the D3D
+  // library's Swap, not after. Swap first waits for the last flip's vblank,
+  // 13-14 ms with the frame already drawn (pad to present 33 -> 20 ms at
+  // 60 fps); the wait still paces the game. Original presents after it.
+  const bool late = !ng2::video::PresentsBeforeSwapWait();
+  const bool present = ng2::video::IsNativeRenderer() && !repeat;
+  if (present && !late) {
+    ng2::video::OnSwap(device, frontBuffer);
+  }
   __imp__sub_8376AA48(ctx, base);
-  if (ng2::video::IsNativeRenderer() && !repeat) {
+  if (present && late) {
     ng2::video::OnSwap(device, frontBuffer);
   }
   if (StatsEnabled()) {

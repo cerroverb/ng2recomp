@@ -414,7 +414,7 @@ class NativeGraphicsSystem final : public rex::system::IGraphicsSystem {
           if (!lockedLogged) {
             lockedLogged = true;
             REXLOG_INFO("gpu: vblanks on the display's refreshes ({:.3f} Hz, every {}{})",
-                        1e9 / double(periodNs), every, lowLock ? ", for Input Latency Low under gamescope" : "");
+                        1e9 / double(periodNs), every, lowLock ? ", for Input Latency Lowest under gamescope" : "");
           }
           // frame_pacing_phase after a refresh: the first refresh at least a
           // step, less half a refresh, after the last vblank (no two close

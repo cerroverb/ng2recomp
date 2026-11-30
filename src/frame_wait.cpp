@@ -131,8 +131,6 @@ void ng2::video::TakeWaitTimes(int64_t* ns) {
 void Ng2FrameHandoffWait(PPCRegister& r11) {
   if (r11.u32 != 0) {
     Backoff(ng2::video::WaitKind::kHandoff);
-  } else {
-    ng2::video::NoteFrameTaken();  // (NG2_LATENCY_LOG)
   }
 }
 
@@ -186,6 +184,7 @@ REX_HOOK_RAW(sub_822F0CA8) {
     }
     g_posePendingNew = true;
   }
+  ng2::video::NoteFrameKicked();  // (NG2_LATENCY_LOG)
   __imp__sub_822F0CA8(ctx, base);
 }
 

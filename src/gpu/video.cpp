@@ -154,7 +154,10 @@ REXCVAR_DEFINE_INT32(texture_lod_bias, 0, "Extras",  // (its old page: the saved
 // on screen (VK_KHR_present_wait), so no finished frame queues for the
 // display (FIFO's three images let two): about one or two refreshes less
 // between a press and its picture, with less slack for a slow frame.
-REXCVAR_DEFINE_INT32(input_latency, 0, "Video", "0: standard, 1: low (needs VK_KHR_present_wait)");
+REXCVAR_DEFINE_INT32(input_latency, 0, "Video", "before 0.9.4: 1 becomes input_latency_level 2");
+REXCVAR_DEFINE_INT32(input_latency_level, 0, "Video",
+                     "0: original (a frame shown after the game's wait for the vblank), 1: low (shown as soon "
+                     "as it is drawn), 2: lowest (and no finished frame queued; needs VK_KHR_present_wait)");
 // Frame Interpolation: pictures made between the game's frames (its draws
 // again, part of the way from the last frame's), one for each refresh of the
 // display, or each second one; switched live. NG2_INTERP=1/0 overrides.
@@ -286,7 +289,7 @@ std::unique_ptr<RenderSwapChain> g_swapChain;
 // the pad (the main thread's input update), carried to the frame's present
 // (the frame the render thread took, at the main thread's handoff) and to
 // the refresh it reached the screen at (the display clock), each 10 s.
-std::atomic<int64_t> g_inputNs{0}, g_handedInputNs{0};
+std::atomic<int64_t> g_inputNs{0}, g_lastInputNs{0}, g_handedInputNs{0};
 struct TaggedPresent {
   uint64_t id = 0;
   int64_t inputNs = 0, presentNs = 0;
@@ -327,9 +330,9 @@ std::vector<std::unique_ptr<RenderFramebuffer>> g_swapChainFramebuffers;
 bool g_swapChainValid = false;
 uint32_t g_frame = 0;
 // Frames that stayed an extra refresh on the display in the last whole second
-// (the display clock's thread; read by the Input Latency Low wait).
+// (the display clock's thread; read by the Input Latency Lowest wait).
 std::atomic<int> g_repeatsLastSecond{0};  // frames that stayed an extra refresh, the last whole second
-std::atomic<int> g_lowRelaxations{0};     // times Input Latency Low queued a frame (its log line)
+std::atomic<int> g_lowRelaxations{0};     // times Input Latency Lowest queued a frame (its log line)
 // Swapchain acquires in a row that didn't block (under 1.5 ms): with FIFO
 // they block once the display's queue is full, so a long run means the
 // queue has run dry and every frame reaches the screen as soon as it's
@@ -7301,7 +7304,7 @@ void Present(HostTexture* frontBuffer, bool isFirstPass, bool advanceLogicFrame,
     // for 5 s then, and tried again)
     static int timeouts = 0;
     static auto pausedUntil = std::chrono::steady_clock::time_point{};
-    if (g_swapChainValid && REXCVAR_GET(input_latency) == 1 && !GamescopeUntimed() && !interp &&
+    if (g_swapChainValid && REXCVAR_GET(input_latency_level) == 2 && !GamescopeUntimed() && !interp &&
         std::chrono::steady_clock::now() >= pausedUntil) {
       // Low leaves a frame one refresh to be ready, and a scene whose frames
       // take about that long shows many of them twice for minutes (#36,
@@ -7340,7 +7343,7 @@ void Present(HostTexture* frontBuffer, bool isFirstPass, bool advanceLogicFrame,
           g_swapChain->setMaxFrameLatency(2);
           int count = ++g_lowRelaxations;
           if (count <= 5) {
-            REXLOG_INFO("video: Input Latency Low: {} frames stayed an extra refresh in the last "
+            REXLOG_INFO("video: Input Latency Lowest: {} frames stayed an extra refresh in the last "
                         "second, one frame queued for {} s", repeating, hold.count());
           }
         }
@@ -7350,7 +7353,7 @@ void Present(HostTexture* frontBuffer, bool isFirstPass, bool advanceLogicFrame,
         returnedAt = now;
         g_swapChain->setMaxFrameLatency(1);
         if (g_lowRelaxations <= 5) {
-          REXLOG_INFO("video: Input Latency Low: frames no longer repeat, no frame queued again");
+          REXLOG_INFO("video: Input Latency Lowest: frames no longer repeat, no frame queued again");
         }
       }
       if (!(vfr && mode == 0)) {
@@ -7362,7 +7365,7 @@ void Present(HostTexture* frontBuffer, bool isFirstPass, bool advanceLogicFrame,
           static bool logged = false;
           if (!logged) {
             logged = true;
-            REXLOG_WARN("video: the waits for the screen time out (a hidden window?): Input Latency Low "
+            REXLOG_WARN("video: the waits for the screen time out (a hidden window?): Input Latency Lowest "
                         "paused for 5 s at a time while they do");
           }
           timeouts = 0;
@@ -8340,15 +8343,31 @@ void DisplayClockThread() {
 }
 }  // namespace
 
+// Input Latency Low and Lowest: a frame goes to the screen as soon as it is
+// drawn, before the D3D library's Swap waits for the last flip's vblank (as
+// the console must: Original). NG2_TEST_SWAP_LATE=1: after it whatever the setting.
+bool PresentsBeforeSwapWait() {
+  static const bool late = TestSwitch("NG2_TEST_SWAP_LATE", "1");
+  return !late && REXCVAR_GET(input_latency_level) >= 1;
+}
+
 void NoteInputRead() {
   if (LatencyLogOn()) {
-    g_inputNs.store(SteadyNs());
+    g_lastInputNs.store(g_inputNs.exchange(SteadyNs()));
   }
 }
 
-void NoteFrameTaken() {
+void NoteSubFrameInput() {
   if (LatencyLogOn()) {
-    g_handedInputNs.store(g_inputNs.load());
+    g_handedInputNs.store(SteadyNs());
+  }
+}
+
+// The frame the render thread is started on shows the update before this
+// loop's (it draws while this loop's runs): that update's pad read.
+void NoteFrameKicked() {
+  if (LatencyLogOn()) {
+    g_handedInputNs.store(g_lastInputNs.load());
   }
 }
 
@@ -8442,7 +8461,7 @@ bool PresentQueueDrained() {
   // (FIFO as created, not Mailbox, which never blocks; not Low, which empties
   // the queue on purpose; a display near 60 Hz: a faster one or a variable
   // one never holds a frame at 60 fps, so there's nothing to refill)
-  if (!g_presentDrainCheck.load() || !REXCVAR_GET(vsync) || REXCVAR_GET(input_latency) == 1 ||
+  if (!g_presentDrainCheck.load() || !REXCVAR_GET(vsync) || REXCVAR_GET(input_latency_level) == 2 ||
       UnderGamescope() || !g_swapChain->isVsyncEnabled() ||
       g_acquireFreeRun.load(std::memory_order_relaxed) < 30) {
     return false;
@@ -8474,7 +8493,7 @@ bool UnderGamescope() {
 }
 
 // Under gamescope, where present_wait reports when gamescope took a frame,
-// not when it was shown: Input Latency Low needs the shown times, which
+// not when it was shown: Input Latency Lowest needs the shown times, which
 // VK_EXT_present_timing gives where gamescope offers it (SteamOS 3.10; on a
 // Deck in Game Mode, pad to screen 71 -> 55 ms while Low holds). Without it
 // Low acts as Standard. Frame Pacing Auto acts as Timer under gamescope
@@ -8495,13 +8514,13 @@ bool GamescopeUntimed() {
   static std::atomic<int> logged{-1};
   if (logged.exchange(timed ? 1 : 0) != (timed ? 1 : 0)) {
     REXLOG_INFO("video: under gamescope {}; Frame Pacing Auto acts as Timer",
-                timed ? "with present timing: Input Latency Low on (it locks the vblanks to the display)"
-                      : "without present timing: Input Latency Low acts as Standard");
+                timed ? "with present timing: Input Latency Lowest on (it locks the vblanks to the display)"
+                      : "without present timing: Input Latency Lowestest acts as Low");
   }
   return !timed;
 }
 
-// Input Latency Low under gamescope with present timing: the guest's vblanks
+// Input Latency Lowest under gamescope with present timing: the guest's vblanks
 // on the display's refreshes, half a refresh after them, whichever Frame
 // Pacing is set. Each frame there waits until the last is shown, which
 // gamescope reports a few ms before its refresh: a vblank near that moment
@@ -8510,7 +8529,7 @@ bool GamescopeUntimed() {
 // frames a second without a step and as many with two. Half a refresh after
 // it they never did (4-minute runs on a Deck: 25% still did).
 bool LowLocksVblanks() {
-  return REXCVAR_GET(input_latency) == 1 && UnderGamescope() && !GamescopeUntimed() && !InterpEnabled();
+  return REXCVAR_GET(input_latency_level) == 2 && UnderGamescope() && !GamescopeUntimed() && !InterpEnabled();
 }
 
 int64_t DisplayClockNow() {
@@ -8607,10 +8626,13 @@ bool CreateHostDevice() {
 #endif
   SDL_AddEventWatch(WatchTraceKey, nullptr);
   SDL_AddEventWatch(WatchDisplayMode, nullptr);
-  // (whether the GPU can do Input Latency Low, not the setting: logged as both, #78)
-  REXLOG_INFO("video: Input Latency Low supported (waits for the screen): {}; set to {}",
+  // (whether the GPU can do Input Latency Lowest, not the setting: logged as both, #78)
+  REXLOG_INFO("video: Input Latency Lowest supported (waits for the screen): {}; set to {}",
               g_device->getCapabilities().presentWait ? "yes" : "no (VK_KHR_present_wait missing)",
-              REXCVAR_GET(input_latency) == 1 ? "Low" : "Standard");
+              // (an older settings file's Low becomes Lowest just after this: ApplyWindowAtStart)
+              REXCVAR_GET(input_latency_level) == 2 || REXCVAR_GET(input_latency) == 1
+                  ? "Lowest"
+                  : REXCVAR_GET(input_latency_level) == 1 ? "Low" : "Original");
   REXLOG_INFO("video: vertex shaders round toward zero: {}",
               RoundTowardZero()                          ? "yes"
               : g_device->getCapabilities().roundingModeRTZ ? "no (NG2_RTZ=0)"

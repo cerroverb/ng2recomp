@@ -105,6 +105,8 @@ devices, and none of the player's settings or saves.
   Frame Pacing Auto work under gamescope, where it otherwise acts as Timer (experimental: if gamescope
   reports a frame shown when it arrives, the lock can follow its own presents). At 60 fps the game's own
   frame limiter (sub_822F0BF8) doesn't run (its interval word is 0): the presents pace the game.
+- Input Latency (`input_latency_level`: 0 Original, 1 Low, 2 Lowest): from Low the frame is presented before the
+  game's Swap waits for the vblank (src/gpu/d3d_hooks.cpp); `NG2_TEST_SWAP_LATE=1` presents after it at any level.
 - `NG2_LATENCY_LOG=1`: every 10 s, from the game reading the pad to that frame's present and to its
   reaching the screen (the display clock, VK_KHR_present_wait). `NG2_TEST_REFRESH=59` (run-headless.sh)
   sets the headless display's rate.
@@ -128,7 +130,7 @@ devices, and none of the player's settings or saves.
   shown, a whole number of refreshes after the last frame's, where the game's frame is a whole number of refreshes
   (120, 180, 240 Hz) and not under gamescope; elsewhere (144, 165, 90 Hz, the Steam Deck) the pictures are on the
   display's grid, as before. With it on, read-back resolves aren't waited for (`NG2_READBACK_SYNC=1` does) and
-  Input Latency Low doesn't apply; the game's frame is shown about a frame and 2-20 ms later than with it off.
+  Input Latency Lowest acts as Low; the game's frame is shown about a frame and 2-20 ms later than with it off.
   Best in Window Mode Fullscreen (exclusive). `NG2_INTERP_DEBUG=1` leaves out the draws without their own match.
   No pictures between while a cutscene script runs (`NG2_INTERP_CUTSCENES=1` gives them pictures again).
   Copies of one mesh (a row of pods, a ceiling's racks) are matched by the camera's change, found each
