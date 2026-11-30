@@ -2068,6 +2068,8 @@ uint64_t g_submitTicket[NUM_FRAMES] = {};
 // The thread found the swapchain out of date: the game thread rebuilds it
 // with the GPU idle, at its next frame.
 std::atomic<bool> g_resizeRequested{false};
+// The swapchain presents without V-Sync (PresentsImmediately).
+std::atomic<bool> g_presentsImmediately{false};
 
 void FrameSubmitted() {
   {
@@ -2386,6 +2388,41 @@ bool AcquireStalled() {
   return since && SteadyNs() - since > kAcquireStallNs;
 }
 
+// A short sleep, about 0.2 ms, for the presenter's waits: spun with yield
+// they took most of a core (on a 4-core CPU, time the game's threads needed).
+// Windows' own sleeps are whole milliseconds: a high-resolution timer there
+// (under Wine it may still be a whole millisecond: what a nap really takes is
+// kept, PresenterNapNs, and none is taken closer than that to a picture's time).
+thread_local int64_t g_presenterNapNs = 300000;  // the longest lately, let go slowly
+int64_t PresenterNapNs() {
+  return g_presenterNapNs;
+}
+void PresenterNapOnce();
+void PresenterNap() {
+  int64_t start = SteadyNs();
+  PresenterNapOnce();
+  int64_t took = SteadyNs() - start;
+  g_presenterNapNs = took > g_presenterNapNs ? took : g_presenterNapNs - (g_presenterNapNs - took) / 64;
+}
+void PresenterNapOnce() {
+#if defined(_WIN32)
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+  thread_local HANDLE timer =
+      CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+  LARGE_INTEGER due;
+  due.QuadPart = -2000;  // 200 us, in 100 ns units, relative
+  if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
+    WaitForSingleObject(timer, INFINITE);
+  } else {
+    Sleep(0);
+  }
+#else
+  std::this_thread::sleep_for(std::chrono::microseconds(150));
+#endif
+}
+
 class Presenter {
  public:
   struct Item {
@@ -2536,8 +2573,10 @@ class Presenter {
         }
         if (item.atNs - now > 2000000) {
           std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        } else if (item.atNs - now > PresenterNapNs() + 100000) {
+          PresenterNap();
         } else {
-          std::this_thread::yield();
+          std::this_thread::yield();  // (the last stretch: a nap could overshoot the time)
         }
       }
       if (stalled) {
@@ -2559,11 +2598,7 @@ class Presenter {
         const bool hurryEnds = !UnderGamescope();
         while (!(shown = g_swapChain->pollPresent(lastId_) != 0) && SteadyNs() < until &&
                !(hurryEnds && hurry_.load()) && !AcquireStalled()) {
-#if defined(_WIN32)
-          Sleep(0);
-#else
-          std::this_thread::yield();
-#endif
+          PresenterNap();
         }
         if (shown || SteadyNs() < until) {
           shownTimeouts_ = 0;  // (shown, or let go for a hurry: not a timeout)
@@ -5781,25 +5816,30 @@ void Draw(uint32_t device, uint32_t primitive, uint32_t startVertex, uint32_t co
       }
     }
   }
-  for (uint32_t i = 0; i < (inlineData ? 95u : 96u); i++) {
-    if (!(fetchMask[i / 32] & (1u << (i % 32)))) {
-      continue;
-    }
-    uint32_t word0 = shared.vertexFetch[i][0];
-    uint32_t word1 = shared.vertexFetch[i][1];
-    if ((word0 & 3) != uint32_t(xenos::FetchConstantType::kVertex)) {
-      continue;
-    }
-    uint32_t address = word0 & 0xFFFFFFFC;
-    uint32_t size = word1 & 0x3FFFFFC;  // size in dwords at bit 2: bytes
-    if (interpMesh && i != 94) {
-      interpMesh = (interpMesh ^ (uint64_t(i) << 32 | address)) * 0x100000001B3ull;
-    }
-    if (size && size <= (16u << 20)) {
-      SyncGuestMemory(address & 0x1FFFFFFF, size, false, i == 94);
-      if (i == 94) {
-        interpBoneAddress = address & 0x1FFFFFFF;
-        interpBoneSize = size;
+  // (the slots the shaders fetch, in order: their bits, not all 96 tested)
+  const uint32_t slots = inlineData ? 95u : 96u;
+  for (uint32_t word = 0, bits = fetchMask[0]; word < 3; bits = ++word < 3 ? fetchMask[word] : 0) {
+    for (; bits; bits &= bits - 1) {
+      const uint32_t i = word * 32 + uint32_t(std::countr_zero(bits));
+      if (i >= slots) {
+        break;
+      }
+      uint32_t word0 = shared.vertexFetch[i][0];
+      uint32_t word1 = shared.vertexFetch[i][1];
+      if ((word0 & 3) != uint32_t(xenos::FetchConstantType::kVertex)) {
+        continue;
+      }
+      uint32_t address = word0 & 0xFFFFFFFC;
+      uint32_t size = word1 & 0x3FFFFFC;  // size in dwords at bit 2: bytes
+      if (interpMesh && i != 94) {
+        interpMesh = (interpMesh ^ (uint64_t(i) << 32 | address)) * 0x100000001B3ull;
+      }
+      if (size && size <= (16u << 20)) {
+        SyncGuestMemory(address & 0x1FFFFFFF, size, false, i == 94);
+        if (i == 94) {
+          interpBoneAddress = address & 0x1FFFFFFF;
+          interpBoneSize = size;
+        }
       }
     }
   }
@@ -6982,6 +7022,7 @@ void Present(HostTexture* frontBuffer) {
       mode = 2;
     }
     bool supported = g_swapChain->setPresentMode(RenderPresentMode(std::clamp(mode, 0, 3)));
+    g_presentsImmediately = mode == 0 && supported && !g_swapChain->needsResize();
     if (mode != loggedMode) {
       loggedMode = mode;
       REXLOG_INFO("video: present mode {}{}", mode, supported ? "" : " not supported, FIFO instead");
@@ -8071,6 +8112,10 @@ bool PresentQueueDrained() {
   }
   double rate = g_displayModeHz.load();
   return rate >= 59.0 && rate <= 61.0;
+}
+
+bool PresentsImmediately() {
+  return g_presentsImmediately.load(std::memory_order_relaxed);
 }
 
 bool UnderGamescope() {

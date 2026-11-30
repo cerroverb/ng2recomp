@@ -67,6 +67,9 @@ void WaitForRecordedCalls(uint64_t records);
 
 // Under gamescope, where frames' times on screen are reported unevenly (video.cpp).
 bool UnderGamescope();
+// The swapchain presents without V-Sync now (IMMEDIATE, as created: false where
+// the driver hasn't it and FIFO stands in, or till a change of mode is built).
+bool PresentsImmediately();
 // Under gamescope without VK_EXT_present_timing (Input Latency Low can't run).
 bool GamescopeUntimed();
 // Input Latency Low under gamescope with present timing: vblanks locked to the display, at 50%.
