@@ -4,6 +4,7 @@
 
 #include "achievements.h"
 
+#include <string>
 #include <algorithm>
 #include <atomic>
 #include <array>
@@ -621,6 +622,30 @@ REX_HOOK_RAW(sub_837211E8) {
   // (60-69 live in the task: seen +34, earned +44)
   auto seen = [&](uint32_t i) { return *Virtual(i < 60 ? profile + 720 + i : task + 34 + i); };
   auto earned = [&](uint32_t i) { return *Virtual(i < 60 ? profile + 780 + i : task + 44 + i); };
+  // The save keeps the game's own seen marks, and the game never
+  // sends a seen achievement again. With the unlock file lost or not written
+  // (a new install folder, a copied save) those stayed locked for good (#184):
+  // unlock them here, quietly, whenever the marks change (a save loaded) or
+  // the cheats are locked again.
+  // Seen comes only from our unlocked list, so a refused one is never seen.
+  {
+    static std::string lastMarks;
+    std::string marks;
+    for (uint32_t i = 0; i < 70; ++i) marks += char('0' + (seen(i) == 1));
+    marks += ng2::recomp_settings::CheatsUnlocked() ? 'C' : '-';  // refused ones again once locked
+    if (marks != lastMarks) {
+      lastMarks = marks;
+      const bool cheats = marks.back() == 'C';  // (refused: nothing to try)
+      auto& manager = kernel->achievements();
+      for (uint32_t i = 0; i < 70; ++i) {
+        const uint8_t id = *Virtual(kIds + i);
+        if (!cheats && seen(i) == 1 && !manager.IsUnlocked(id) &&
+            manager.UnlockAchievement(id) == rex::system::AchievementUnlockResult::kUnlocked) {
+          REXLOG_INFO("achievements: {:08X} restored from the save's marks", id);
+        }
+      }
+    }
+  }
   for (uint32_t i = 0; i < 70; ++i) {
     if (!seen(i) && earned(i) && kernel->achievements().IsUnlocked(*Virtual(kIds + i))) {
       __imp__sub_837211E8(ctx, base);
