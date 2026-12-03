@@ -8133,6 +8133,9 @@ bool IsNativeRenderer() {
 extern std::atomic<double> g_displayModeHz;
 void RequestDisplayRate();
 
+#if defined(_WIN32)
+void ReportWindowsVblank(int64_t vblankNs, int64_t periodNs, bool steady);
+#endif
 namespace {
 std::atomic<int64_t> g_displayRefreshNs{0}, g_displayPeriodNs{0};
 std::atomic<bool> g_displaySteady{false}, g_displayRun{false};
@@ -8206,6 +8209,20 @@ void DisplayClockThread() {
     RenderSwapChain* swapChain = g_swapChain.get();
     uint64_t id = swapChain ? swapChain->getPresentId() : 0;
     if (!id) {
+#if defined(_WIN32)
+      // (#194: a swapchain made without VK_KHR_present_wait2 though the
+      // surface offered it never has present ids: the DXGI clock instead)
+      static bool dxgiTried = false;
+      if (swapChain && !swapChain->canWaitForPresent() && !dxgiTried) {
+        dxgiTried = true;
+        RenderWindow window{};
+        if (GetRenderWindow(window) &&
+            StartWindowsDisplayClock(window, &g_displayRun, SteadyNs, ReportWindowsVblank)) {
+          REXLOG_INFO("video: display clock from the monitor's vblanks (DXGI): the swapchain can't wait for presents");
+          return;
+        }
+      }
+#endif
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
       continue;
     }
@@ -8606,7 +8623,11 @@ bool CreateHostDevice() {
     return false;
 #endif
   }();
-  if (g_device->getCapabilities().presentWait && !forceDxgi) {
+  // (the swapchain asked too: with VK_KHR_present_wait2 the surface can
+  // refuse it, and then the DXGI clock is the one that works, #194)
+  const bool presentWait = g_device->getCapabilities().presentWait && g_swapChain &&
+                           g_swapChain->canWaitForPresent();
+  if (presentWait && !forceDxgi) {
     g_displayRun.store(true);
     g_displayThread = new std::thread([] {
 #if defined(__linux__)
@@ -8630,7 +8651,7 @@ bool CreateHostDevice() {
   SDL_AddEventWatch(WatchDisplayMode, nullptr);
   // (whether the GPU can do Input Latency Lowest, not the setting: logged as both, #78)
   REXLOG_INFO("video: Input Latency Lowest supported (waits for the screen): {}; set to {}",
-              g_device->getCapabilities().presentWait ? "yes" : "no (VK_KHR_present_wait missing)",
+              presentWait ? "yes" : "no (the GPU can't wait for presents)",
               // (an older settings file's Low becomes Lowest just after this: ApplyWindowAtStart)
               REXCVAR_GET(input_latency_level) == 2 || REXCVAR_GET(input_latency) == 1
                   ? "Lowest"
