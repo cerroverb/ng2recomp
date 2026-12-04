@@ -53,6 +53,7 @@
 #include <rex/ui/window.h>
 #include <rex/ui/window_listener.h>
 
+#include "aspect.h"
 #include "gpu/guest.h"
 #include "menu_mouse.h"
 
@@ -90,6 +91,8 @@ REXCVAR_DEFINE_STRING(key_items_left, "Left", "Controls", "The d-pad's left");
 REXCVAR_DEFINE_STRING(key_items_right, "Right", "Controls", "The d-pad's right");
 REXCVAR_DEFINE_STRING(key_inventory, "Escape", "Controls", "START's keys (the inventory)");
 REXCVAR_DEFINE_STRING(key_menu, "Tab", "Controls", "BACK's keys (the in-game menu)");
+
+bool HudInPlay();  // extras.cpp
 
 namespace ng2::rebind {
 
@@ -631,6 +634,38 @@ void ResetRemap(RemapState& s) {
   s.menuHeld = menuHeld;
 }
 
+// The game's pause count: above 0 from the frame its Start or Back menu
+// opens to the frame play goes on again (0 in play). Trusted only with a
+// menu up, so a count left behind can't take the bindings away. The menus' own sign
+// (menu_mouse::InMenu) lags behind that: a menu's fade-out and the NOW
+// SAVING after the Back menu are drawn as menus, about 0.2 s after the Start
+// menu and 1.5 s after the Back menu, and a press in it reached play as it
+// was (#183: LB bound to Block opened 1st-Person View). Once the word drops,
+// play has the bindings, until InMenu has gone too, play has ended (Quit
+// Game: the title's menus follow with no gap) or 2 s.
+constexpr uint32_t kGamePaused = 0x84C53A48;
+
+bool InMenuForRemap() {
+  static bool wasPaused = false, closing = false;
+  static int64_t closedAt = 0;
+  bool menu = ng2::menu_mouse::InMenu();
+  bool paused = int32_t(ng2::guest::Load32(kGamePaused)) > 0 && menu;
+  int64_t now = NowMs();
+  if (wasPaused && !paused) {
+    closing = true;
+    closedAt = now;
+  }
+  wasPaused = paused;
+  if (paused) {
+    return true;
+  }
+  bool play = ng2::aspect::HudShown() || ::HudInPlay();
+  if (closing && (!menu || !play || now - closedAt > 2000)) {
+    closing = false;
+  }
+  return menu && !closing;
+}
+
 void Remap(uint32_t user, rex::input::X_INPUT_STATE& state) {
   if (user >= 4) {
     return;
@@ -638,7 +673,7 @@ void Remap(uint32_t user, rex::input::X_INPUT_STATE& state) {
   RemapState& s = g_remap[user];
   auto& pad = state.gamepad;
   uint16_t buttons = pad.buttons;
-  if (ng2::menu_mouse::InMenu()) {
+  if (InMenuForRemap()) {
     ResetRemap(s);
     s.menuHeld = (buttons & 0x1000 ? 1 : 0) | (buttons & 0x2000 ? 2 : 0) | (buttons & 0x10 ? 4 : 0) |
                  (buttons & 0x20 ? 8 : 0);
