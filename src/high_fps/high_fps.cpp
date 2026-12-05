@@ -915,7 +915,10 @@ bool PrepareFixed120SwapContinue() {
 }
 
 bool LatchFixed120ContinueAfterSwap(bool mightLoop, int64_t queuedSwapWaitNs) {
-  if (!t_onRenderThread || CurrentPhase() == Phase::kDisabled || IsActiveFrameVfr()) {
+  if (!t_onRenderThread) {
+    return false;  // (another thread's swap leaves the render thread's decision alone)
+  }
+  if (CurrentPhase() == Phase::kDisabled || IsActiveFrameVfr()) {
     g_passWillLoop = false;
     g_passDecisionLatched = true;
     return false;

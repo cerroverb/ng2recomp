@@ -450,8 +450,12 @@ REX_HOOK_RAW(sub_8233B618) {
       return;
     }
     if (ng2::high_fps::IsIntermediateSubFrame()) {
+      // (parked, not dropped: a tick whose pass 1 is skipped after OnSwap drains it in sub_822F0BF8)
+      t_pendingQueueDrain = true;
+      t_pendingQueueDrainArg = ctx.r3.u32;
       return;
     }
+    t_pendingQueueDrain = false;
   }
   __imp__sub_8233B618(ctx, base);
 }

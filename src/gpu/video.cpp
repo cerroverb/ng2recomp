@@ -1569,7 +1569,17 @@ void EvenOutPresent() {
   int64_t until = last + period * 9 / 10;
   if (last && now < until) {
     const int64_t waitNs = until - now;
-    if (PreciseSleepAvailable()) {
+    if (!ng2::high_fps::IsActive()) {
+      // (60 FPS: the 0.9.6 wait, unchanged)
+#if defined(_WIN32)
+      constexpr int64_t kSpin = 1'500'000;
+#else
+      constexpr int64_t kSpin = 300'000;
+#endif
+      if (waitNs > kSpin) {
+        std::this_thread::sleep_for(std::chrono::nanoseconds(waitNs - kSpin));
+      }
+    } else if (PreciseSleepAvailable()) {
       constexpr int64_t kSpin = 300'000;
       if (waitNs > kSpin) {
         PreciseSleepNs(waitNs - kSpin);
@@ -5732,6 +5742,7 @@ void SwitchInterp() {
   g_swapChainValid = g_swapChain->resize();
   SetInterpPictureCap();
   g_lastFrameSlots = FrameSlots();
+  g_lastSwapChainImages = SwapChainImages();  // (else SyncFrameSlots rebuilds the swapchain a second time)
   REXLOG_INFO("video: frame interpolation {} ({} swapchain images)", wanted ? "on" : "off",
               g_swapChain->getTextureCount());
 }
