@@ -69,6 +69,7 @@ REXCVAR_DEFINE_BOOL(cheat_unlock_difficulties, false, "Cheats",
 REXCVAR_DEFINE_BOOL(cheat_unlock_costumes, false, "Cheats", "Every costume");
 REXCVAR_DEFINE_BOOL(cheat_one_hit_kill, false, "Cheats", "Any hit that does damage kills the enemy");
 REXCVAR_DEFINE_BOOL(cheat_instant_charge, false, "Cheats", "Ultimate Techniques charge at once");
+REXCVAR_DEFINE_BOOL(cheat_infinite_ammo, false, "Cheats", "Projectiles don't use up their ammo");
 
 namespace {
 
@@ -282,4 +283,15 @@ void FillPlayerNinpo() {
     uint16_t value = rex::byte_swap(most);
     std::memcpy(ng2::guest::Virtual(player + kNinpo), &value, 2);
   }
+}
+
+// Infinite ammo: sub_8372D360 charges a player's consumable projectile (Incendiary Shuriken, arrows...) as it
+// spawns, with sub_83735CD8(save, item, -1) at 0x8372D408; every other count change (pickups, shop, menus) goes on.
+REX_EXTERN(__imp__sub_83735CD8);
+REX_HOOK_RAW(sub_83735CD8) {
+  if (REXCVAR_GET(cheat_infinite_ammo) && uint32_t(ctx.lr) == 0x8372D40C && ctx.r5.s32 < 0) {
+    ctx.r3.u64 = 1;
+    return;
+  }
+  __imp__sub_83735CD8(ctx, base);
 }

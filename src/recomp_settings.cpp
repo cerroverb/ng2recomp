@@ -250,6 +250,8 @@ constexpr Setting kSettings[] = {
      Kind::kVfrLimit},
     // The camera's shakes on hits and explosions (screen_shake.cpp; Graphics).
     {u"Screen Shake", {u"On", u"Off"}, 2, "screen_shake", Kind::kOnOff},
+    // (cheats.cpp)
+    {u"Infinite Ammo", {u"On", u"Off"}, 2, "cheat_infinite_ammo", Kind::kOnOff},
 };
 // The window sizes for the chosen aspect ratio.
 const WindowSize* WindowSizes() {
@@ -338,8 +340,8 @@ constexpr Page kPages[] = {
     {u"Achievements", 7, 0x1E0, {}, 0, 8, false, true},
     // Last: on the title its question until unlocked, in game only once unlocked.
     {u"Cheats", 3, 0x13E0,
-     {{Row(8), Row(9), Row(34), Row(35), Row(11), Row(24), Row(25), Row(26)}},
-     8},
+     {{Row(8), Row(9), Row(34), Row(35), Row(11), Row(42), Row(24), Row(25), Row(26)}},
+     9},
 };
 constexpr uint32_t kPageCount = std::size(kPages);
 constexpr std::u16string_view kRestoreText = u"Restore Defaults";
@@ -1693,6 +1695,7 @@ std::u16string_view NoteOf(std::string_view name) {
       {"cheat_all_weapons", kAllWeaponsNote},
       {"cheat_one_hit_kill", u"Enemies fall to one hit."},
       {"cheat_instant_charge", u"Charged attacks without the wait."},
+      {"cheat_infinite_ammo", u"Arrows and special shuriken are never used up."},
       {"skip_intro", u"Straight to the title screen."},
       {"modern_camera", u"The camera of Master Edition."},
       {"free_camera_ot_ut", u"Move the camera during Obliteration and Ultimate Techniques."},
