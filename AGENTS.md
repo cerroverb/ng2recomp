@@ -21,6 +21,8 @@ the rules that keep a test run from disturbing the machine it runs on.
 - `thirdparty/rexglue-sdk`, `XenosRecomp`, `plume`: submodules, forks with this port's changes on
   their `ng2` branches (a change there is a commit on the fork, pushed, then the submodule's new
   commit here).
+- Commits and pull requests credit only the people who made them: no AI or LLM tool as a co-author
+  (no `Co-Authored-By:` trailer naming one) and no "Generated with ..." line in PR descriptions.
 - `packaging/`: the AppImage (`appimage/build.sh`: the portable one, built in a container;
   `appimage/build-local.sh`: the native build, for this machine only), the Windows build
   (`windows/build.sh`) and their resources. Both packages carry the game built twice, x86-64-v2
