@@ -436,6 +436,28 @@ bool Ng2RenderSubFrameEnd() {
   return ng2::high_fps::ShouldLoopRenderSubFrame();
 }
 
+// The draw node pool (0x859EEAC0: +0 base, +4 size / 16, +8 next free), reset by sub_837DFE38 a few times
+// per render pass (#202). At high FPS the views' draw lists keep records whose nodes came from this pool in
+// pass 0, and pass 1 draws the same list again: resetting the pool in pass 1 freed those nodes while they were
+// still listed, and a list entry pass 1 did not rebuild called through freed memory. Pass 1 keeps the pool
+// (a few dozen KB of its 2 MB), and the next logic frame's pass 0 resets it, its objects' destructors included.
+REX_EXTERN(__imp__sub_837DFE38);
+REX_HOOK_RAW(sub_837DFE38) {
+  if (t_inRenderSubFrame && ng2::high_fps::IsActive() && ng2::high_fps::SubFrameIndex() > 0) {
+    const uint32_t start = ng2::guest::Load32(0x859EEAC0), next = ng2::guest::Load32(0x859EEAC8);
+    const uint32_t size = ng2::guest::Load32(0x859EEAC4) * 16;
+    if (next >= start && next - start < size / 2) {
+      return;
+    }
+    static std::atomic<int> told{20};
+    if (told-- > 0) {
+      REXLOG_WARN("high_fps: draw node pool {} of {} KB in pass {}, reset", (next - start) / 1024, size / 1024,
+                  ng2::high_fps::SubFrameIndex());
+    }
+  }
+  __imp__sub_837DFE38(ctx, base);
+}
+
 // Render-thread drain of the 0x84E9C420 queue (sub_8233B618 at LR 0x822F1E8C):
 // skip on intermediate sub-frames so the same logic queue stays intact until
 // the final sub-frame of the logic frame. In VFR mode, delay execution until
