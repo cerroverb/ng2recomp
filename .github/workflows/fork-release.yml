@@ -83,7 +83,7 @@ jobs:
         run: |
           git config --global user.name cerroverb
           git config --global user.email 84094990+cerroverb@users.noreply.github.com
-          git fetch -q --tags "https://github.com/$UPSTREAM.git"
+          git fetch -q --force --tags "https://github.com/$UPSTREAM.git"  # (upstream may move tags, as its history rewrite after v0.9.6 did)
           if git merge-base --is-ancestor "$UP" HEAD; then echo "$UP is already merged"; exit 0; fi
           if git merge -q --no-edit -m "Merge $UP" "$UP"; then exit 0; fi
           files=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
