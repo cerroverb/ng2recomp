@@ -21,6 +21,8 @@ the rules that keep a test run from disturbing the machine it runs on.
 - `thirdparty/rexglue-sdk`, `XenosRecomp`, `plume`: submodules, forks with this port's changes on
   their `ng2` branches (a change there is a commit on the fork, pushed, then the submodule's new
   commit here).
+- Commits and pull requests credit only the people who made them: no AI or LLM tool as a co-author
+  (no `Co-Authored-By:` trailer naming one) and no "Generated with ..." line in PR descriptions.
 - `packaging/`: the AppImage (`appimage/build.sh`: the portable one, built in a container;
   `appimage/build-local.sh`: the native build, for this machine only), the Windows build
   (`windows/build.sh`) and their resources. Both packages carry the game built twice, x86-64-v2
@@ -190,15 +192,14 @@ devices, and none of the player's settings or saves.
   menu: d-pad up, then up, left and A equips the bow.
 - `NG2_MOVIES=xmedia`: the game's own movie player instead of FFmpeg; `NG2_MOVIE_TRACE=1` logs it.
 - `NG2_PAD_LIVE=<file>`: presses each line appended to the file.
-- High FPS (`frame_rate_mode`: 0 60 FPS, 1 120 FPS; src/high_fps/): the game's render thread loop run
-  again for sub-frames between its 60 Hz ticks, with camera, poses and bones blended between the
-  ticks. 120 FPS needs a display of 119 Hz or more with V-Sync on (any with V-Sync off). Variable (2)
-  isn't offered until its pacing is fixed (it locks to half the refresh after a minute or so on a
-  fixed-refresh display, and the ticks drop to 55-57 a second at times); a saved 2 becomes 0.
-  `NG2_VFR=1`/`0` and `NG2_HIGH_FPS=1`/`0` override the setting (Variable still runs with
-  `NG2_VFR=1`). `NG2_VFR_CAP=<fps>`: override `vfr_fps_limit` (`-1` auto caps at refresh - 3 Hz
-  when > 63 Hz; `0` uncapped).
-  `NG2_HIGH_FPS_NO_GUARD=1`: disable the fixed-120 overload degrade guard.
+- High FPS (`frame_rate_mode`: 0 60 FPS, 1 120 FPS (Fixed), 2 Variable (VFR); src/high_fps/): the game's render
+  thread loop run again for sub-frames between its 60 Hz ticks, with camera, poses, bones and cloth blended
+  between the ticks. 120 FPS needs a display of 119 Hz or more with V-Sync on (any with V-Sync off). Variable
+  draws as many sub-frames as the display's refresh holds, capped by `vfr_fps_limit` (-2 Match Refresh, 120;
+  older values become -2). `NG2_VFR=1`/`0` and `NG2_HIGH_FPS=1`/`0` override the setting.
+  `NG2_VFR_CAP=<fps>`: override `vfr_fps_limit`. In 120 FPS (Fixed) a tick whose pass 0 overran skips its pass 1 to hold 60
+  ticks a second (the first 10 logged); `NG2_HIGH_FPS_NO_GUARD=1` turns that off. `NG2_VFR_ALPHA_LOG=1`: VFR alpha and pass logs.
+  Pass 1 keeps the draw node pool (sub_837DFE38) that pass 0 filled (#202).
   `NG2_CAMERA_120HZ_LOG=1`: log high-FPS sub-frame camera state.
 - `NG2_DRAW_WORKER=1`/`0`: override the draw-recording worker (`src/gpu/video.cpp`; on by default
   when `frame_rate_mode` is active). `NG2_FULL_RECORD_SCAN=1`: force full device register/constant
