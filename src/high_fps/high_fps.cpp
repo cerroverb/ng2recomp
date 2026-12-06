@@ -1038,6 +1038,9 @@ void OnRenderSubFrameBegin() {
         g_vfrWindowInit = true;
         g_vfrPresentOffsetInit = false;
         g_vfrPresentOffsetNs = 0;
+        // (and the slot prediction starts again from now, not from before the stall)
+        g_vfrPrevPresentNs = 0;
+        g_vfrLastPredictedPresentNs = 0;
       }
       if (fifoMatchedPeriodNs > 0) {
         g_windowEndNs = g_windowStartNs + fifoMatchedPeriodNs;

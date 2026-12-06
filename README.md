@@ -32,11 +32,11 @@ is supported and optional: it can be added on the first start or later.
   chapter cards that go on by themselves, a HUD that fades out when not fighting (or hidden),
   no post-effects, smoother HUD and menus, a sharper font, hi-res shadows in fights; and its Modern
   Camera and OT/UT Free Camera themselves
-- Skip intro and skip any cutscene; cheats: infinite health and ninpo, unlock difficulties and
+- Skip intro and skip any cutscene; cheats: infinite health, ninpo and ammo, unlock difficulties and
   costumes, all weapons and ninpo, all crystal skulls, max health and ninpo
 - Low input latency and frame pacing on the display's own refreshes (options)
 - Frame Interpolation (experimental): higher frame rates while the game logic stays at 60 Hz
-- 120 FPS (experimental): the game's renderer draws an extra frame between each of its 60 Hz ticks
+- 120 FPS and Variable (experimental): the game's renderer draws extra frames between its 60 Hz ticks
 - Mods: game files replaced by files in a mods folder, nothing of the game's changed
 - Render pipelines made in the background and remembered between sessions, so new areas don't
   stutter; the game's movies decoded on the PC (FFmpeg)
@@ -182,11 +182,13 @@ each defaults to the game's own behaviour.
   Timer). Timer is the default: use it on a variable-refresh display, G-Sync or FreeSync.
   In the Steam Deck's Game Mode (and any game run through gamescope) Auto acts as Timer: there it
   gave me uneven frame pacing. Input Latency Lowest there keeps the game's frames on the display's
-  refreshes by itself, whichever Frame Pacing is set; Frame Rate (60 FPS, or 120 FPS, experimental:
-  the game's renderer draws an extra frame between each of the game's 60 Hz ticks, from game state
-  blended between the ticks; it turns Frame Interpolation off, and Frame Interpolation turns it off)
+  refreshes by itself, whichever Frame Pacing is set; Frame Rate (60 FPS, 120 FPS (Fixed) or Variable
+  (VFR), experimental: the game's renderer draws extra frames between each of the game's 60 Hz ticks, from
+  game state blended between the ticks; Variable draws as many as the display holds, up to its VFR FPS
+  Limit, Match Refresh or 120 FPS; it turns Frame Interpolation off, and Frame Interpolation turns it off)
 - **Cheats**: Infinite Health; Infinite Ninpo (each cast's ninpo filled back); One Hit Kill (any
-  hit that does damage kills the enemy); Instant Charge (Ultimate Techniques charge at once); Unlock Costumes;
+  hit that does damage kills the enemy); Instant Charge (Ultimate Techniques charge at once); Infinite Ammo
+  (arrows and special shuriken aren't used up); Unlock Costumes;
   All Weapons and Ninpo (Level 1 or 3: every melee and projectile weapon, ninpo and ammo, given at a
   new game, a load and a stage's start; what it gives stays in the save when it's turned off, as
   items found); All Crystal Skulls; Max HP and Ninpo (the life and ninpo upgrades full while it's
@@ -302,8 +304,9 @@ Bugs the original game has too, fixed here:
 - Frame Interpolation (experimental): some objects or effects can flicker or judder. It is meant for
   displays above 60 Hz and adds a little input latency. It is off in cutscenes for now, which play at
   the game's own rate, until the problems it causes there are solved. Please report any issues with it.
-- 120 FPS (experimental) still has some issues: on quick moves like a jump or a fast turn, some
-  elements of Ryu can look stuck in a different position for a moment. Please report any others.
+- 120 FPS and Variable (experimental) still have some issues: on quick moves like a jump or a fast
+  turn, some elements of Ryu can look stuck in a different position for a moment. Variable is less
+  smooth than 120 FPS (Fixed) for now. Please report any others.
 - Tested on a Linux desktop, the Steam Deck, under Proton and in a Windows 11 virtual machine; reports
   from other systems, and from real Windows PCs especially, are welcome.
 

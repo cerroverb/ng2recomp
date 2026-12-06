@@ -126,8 +126,7 @@ constexpr std::u16string_view kFrameRateNote =
 // VFR FPS Limit's description (high_fps/high_fps.cpp).
 // (Short: the game squeezes long notes into two lines.)
 constexpr std::u16string_view kVfrLimitNote =
-    u"Match Refresh: the highest 60 Hz split your display holds (120/180/240 Hz panels). "
-    u"120 FPS: always lock 120 (for 180 Hz+ panels, to save power or hold full frames).";
+    u"Match Refresh: as many frames as the display's 120/180/240 Hz holds. 120 FPS: at most 120.";
 // The Options table's ids that can give our texts (g_overrides).
 constexpr uint32_t kSlotCount = 0x380;
 
