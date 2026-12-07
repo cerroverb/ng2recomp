@@ -396,6 +396,9 @@ struct Profile {
   // GPU time by render pass target ("1120x584 fmt 3 x2, 2 colors, depth"): from a
   // pass's start mark to the next mark.
   std::map<std::string, uint64_t> gpuPassNs;
+  // With NG2_PROFILE=2, GPU time by resolve (source, destination, how), and
+  // their number.
+  std::map<std::string, std::pair<uint64_t, uint64_t>> gpuResolveByNs;
   // With NG2_PROFILE=2, GPU time by shader pair (vertex, pixel): from a draw's
   // mark to the next mark, and the number of draws.
   std::map<std::pair<uint64_t, uint64_t>, std::pair<uint64_t, uint64_t>> gpuDrawNs;
@@ -416,6 +419,7 @@ struct GpuTiming {
   uint32_t count = 0;  // marks written this frame
   std::vector<GpuMark> kinds;
   std::vector<std::string> passLabels;  // per kPass mark, in order
+  std::vector<std::string> resolveLabels;  // per kResolveStart mark, in order
   std::vector<std::pair<uint64_t, uint64_t>> drawShaders;  // per kDraw mark, in order
 };
 GpuTiming g_gpuTiming[NUM_FRAMES];
@@ -954,6 +958,20 @@ void ReportProfile() {
       top += fmt::format("{}{} {:.2f}", i ? "; " : "", passes[i].second, passes[i].first / 1e6 / frames);
     }
     REXLOG_INFO("video: GPU ms a frame by pass target: {}", top);
+    if (!g_profile.gpuResolveByNs.empty()) {
+      // (NG2_PROFILE=2: the ten costliest kinds of resolve, with how many a frame)
+      std::vector<std::pair<uint64_t, std::string>> by;
+      for (auto& [label, timed] : g_profile.gpuResolveByNs) {
+        by.emplace_back(timed.first, fmt::format("{} {:.2f} ({:.1f})", label, timed.first / 1e6 / frames,
+                                                 double(timed.second) / frames));
+      }
+      std::sort(by.rbegin(), by.rend());
+      std::string text;
+      for (size_t i = 0; i < by.size() && i < 10; i++) {
+        text += (i ? "; " : "") + by[i].second;
+      }
+      REXLOG_INFO("video: GPU ms a frame by resolve: {}", text);
+    }
     if (!g_profile.gpuDrawNs.empty()) {
       std::vector<std::pair<uint64_t, std::pair<uint64_t, uint64_t>>> pairs;
       for (auto& [shaders, timed] : g_profile.gpuDrawNs) {
@@ -3008,11 +3026,12 @@ void WriteGpuMark(RenderCommandList* list, uint32_t frame, uint32_t index) {
     list->writeTimestamp(g_gpuTiming[frame].pool.get(), index);
   }
 }
-void MarkGpu(GpuMark kind) {
+bool MarkGpu(GpuMark kind) {
   uint32_t index = AllocGpuMark(kind);
   if (index != UINT32_MAX) {
     WriteGpuMark(CommandList(), g_frame, index);
   }
+  return index != UINT32_MAX;
 }
 
 // The slot's last frame's marks (its fence passed), into the profile.
@@ -3026,7 +3045,8 @@ void ReadGpuTiming(uint32_t frame) {
   t.pool->queryResults(t.count);  // (the written ones: the rest would fail the read)
   const uint64_t* ns = t.pool->getResults();
   uint64_t start = ns[0], resolveStart = 0, presentStart = 0, resolves = 0;
-  size_t pass = 0, draw = 0;
+  size_t pass = 0, draw = 0, resolve = 0;
+  const std::string* resolveLabel = nullptr;
   uint64_t* passNs = nullptr;  // the pass the marks are in (its draws' marks included)
   for (uint32_t i = 0; i < t.count; i++) {
     uint64_t next = i + 1 < t.count ? ns[i + 1] : ns[i];
@@ -3047,8 +3067,20 @@ void ReadGpuTiming(uint32_t frame) {
       draws++;
     }
     switch (t.kinds[i]) {
-      case GpuMark::kResolveStart: resolveStart = ns[i]; break;
-      case GpuMark::kResolveEnd: resolves += ns[i] - resolveStart; break;
+      case GpuMark::kResolveStart:
+        resolveStart = ns[i];
+        resolveLabel = resolve < t.resolveLabels.size() ? &t.resolveLabels[resolve] : nullptr;
+        resolve++;
+        break;
+      case GpuMark::kResolveEnd:
+        resolves += ns[i] - resolveStart;
+        if (resolveLabel) {
+          auto& [byNs, count] = g_profile.gpuResolveByNs[*resolveLabel];
+          byNs += ns[i] - resolveStart;
+          count++;
+          resolveLabel = nullptr;
+        }
+        break;
       case GpuMark::kPresentStart: presentStart = ns[i]; break;
       case GpuMark::kFrameEnd:
         g_profile.gpuNs += ns[i] - start;
@@ -3062,6 +3094,7 @@ void ReadGpuTiming(uint32_t frame) {
   t.count = 0;
   t.kinds.clear();
   t.passLabels.clear();
+  t.resolveLabels.clear();
   t.drawShaders.clear();
 }
 
@@ -9505,7 +9538,15 @@ void RunResolve(uint32_t device, uint32_t flags, uint32_t sourceRect, uint32_t d
   FlushPendingDraw();
   BeginFrame();
   struct ResolveSpan {
-    ResolveSpan() { MarkGpu(GpuMark::kResolveStart); }
+    ResolveSpan() {
+      if (g_profile.perDraw && MarkGpu(GpuMark::kResolveStart)) {
+        g_gpuTiming[g_frame].resolveLabels.emplace_back("nothing");
+        label = g_gpuTiming[g_frame].resolveLabels.size();
+      } else if (!g_profile.perDraw) {
+        MarkGpu(GpuMark::kResolveStart);
+      }
+    }
+    size_t label = 0;  // (its place + 1 among the frame's labels; 0: not labelled)
     ~ResolveSpan() { MarkGpu(GpuMark::kResolveEnd); }
   } resolveSpan;
   if (destTexture) {
@@ -9562,6 +9603,15 @@ void RunResolve(uint32_t device, uint32_t flags, uint32_t sourceRect, uint32_t d
           REXLOG_WARN("video: depth resolved into texture format {}, not converted",
                       uint32_t(fetch.format));
         }
+      }
+      if (resolveSpan.label) {
+        bool byDraw = depth || target->float7e3 || dest->format != target->format;
+        g_gpuTiming[g_frame].resolveLabels[resolveSpan.label - 1] = fmt::format(
+            "{}x{} fmt {} x{}{} to {}x{} fmt {} [{}x{}] {}{}", target->width, target->height, int(target->format),
+            int(target->samples), target->float7e3 ? " 7e3" : "", dest->width, dest->height, int(dest->format),
+            x2 - x1, y2 - y1,
+            depth ? "depth draw" : byDraw ? "draw" : target->samples != RenderSampleCount::COUNT_1 ? "resolve" : "copy",
+            (flags & 0x300) ? " +clear" : "");
       }
       if (x2 > x1 && y2 > y1 && (depth || target->float7e3 || dest->format != target->format)) {
         ResolveByDraw(*target, *dest, x1, y1, x2, y2, dx, dy, depth);
