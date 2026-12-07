@@ -91,7 +91,7 @@ devices, and none of the player's settings or saves.
   render thread, the render thread for a frame, its vblank limiter, the D3D library's GPU fences; a thread that
   isn't busy is mostly in one of them), and every 5 s where the game's threads block in the kernel ("kernel waits, ms
   each second": thread, call and the game code's address, from the SDK's timed exports, `rex::SetWaitObserver`;
-  `NG2_PROFILE_KERNEL=0` leaves them untimed). `NG2_HITCHES=1` (or `log_hitches`): slow frames with what they were spent on.
+  `NG2_PROFILE_KERNEL=0` leaves them untimed). `NG2_PROFILE=2` also times each draw and each resolve on the GPU ("GPU ms a frame by shaders", "by resolve": source, destination, how, and how many a frame). `NG2_HITCHES=1` (or `log_hitches`): slow frames with what they were spent on.
   `NG2_FPS_LOG=1`: the game's frame rate once a second.
 - `NG2_PIPELINE_STATS=1`: what the driver compiled each shader pair to, logged once a pair (registers,
   scratch, instructions; VK_KHR_pipeline_executable_properties, plume patches 0011 and 0012: the driver feature is only enabled with it). On AMD the vertex
@@ -118,7 +118,9 @@ devices, and none of the player's settings or saves.
   and `exclusive_fullscreen`), the swapchain takes the display (VK_EXT_full_screen_exclusive, plume
   patches 0017, 0020 and 0021), so its presents are flipped by the display instead of composed by DWM, which
   drops pictures at high refresh rates; decided again when either changes. In Borderless the swapchain
-  never takes it (AMD otherwise does, and screen capture sees black, #74). `NG2_EXCLUSIVE=1` takes it
+  never takes it (AMD otherwise does, and screen capture sees black, #74). A driver that keeps refusing the display
+  (NVIDIA, #206: every present lost, a black screen) gets swapchains made without it after half a second, until the
+  mode or the window's size changes or the window comes back to the front. `NG2_EXCLUSIVE=1` takes it
   always, `2` leaves it to the driver, `0` doesn't ask, `3` never.
 - Frame Interpolation (RECOMP SETTINGS, Display; `frame_interpolation` 0 off, 1 a picture each refresh,
   2 each second, each one at 120 Hz and below, 3 2x: one picture between the game's frames; experimental,

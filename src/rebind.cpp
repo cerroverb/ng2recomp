@@ -627,6 +627,10 @@ struct RemapState {
   uint8_t menuHeld;
 };
 RemapState g_remap[4] = {};
+// Per user, with bindings of the player's own: when Block's and Strong
+// Attack's bindings were last read down on the controller itself (NowMs; 0:
+// up), whatever the game is given, for sub_82411598 below (#210).
+std::atomic<int64_t> g_bindingDownAt[4][2] = {};
 
 void ResetRemap(RemapState& s) {
   uint8_t menuHeld = s.menuHeld;
@@ -673,6 +677,26 @@ void Remap(uint32_t user, rex::input::X_INPUT_STATE& state) {
   RemapState& s = g_remap[user];
   auto& pad = state.gamepad;
   uint16_t buttons = pad.buttons;
+  {
+    bool identity = g_identity.load(std::memory_order_relaxed);
+    auto down = [&](int button) {
+      return button < 6    ? (buttons & kButtonBits[button]) != 0
+             : button == 6 ? pad.left_trigger > kDown
+             : button == 7 ? pad.right_trigger > kDown
+                           : (buttons & kClickBits[button - 8]) != 0;
+    };
+    bool held[2] = {};
+    for (int a = 0; a < kActions && !identity; a++) {
+      int binding = g_binding[a].load(std::memory_order_relaxed);
+      if ((kTable[a].id == kBlock || kTable[a].id == kStrong) && kTable[a].pad && binding != kNone) {
+        held[kTable[a].id == kStrong] = down(First(binding)) && (!IsPair(binding) || down(Second(binding)));
+      }
+    }
+    int64_t now = NowMs();
+    for (int i = 0; i < 2; i++) {
+      g_bindingDownAt[user][i].store(held[i] ? now : 0, std::memory_order_relaxed);
+    }
+  }
   if (InMenuForRemap()) {
     ResetRemap(s);
     s.menuHeld = (buttons & 0x1000 ? 1 : 0) | (buttons & 0x2000 ? 2 : 0) | (buttons & 0x10 ? 4 : 0) |
@@ -1022,6 +1046,21 @@ REX_HOOK_RAW(sub_82411598) {
     }
     uint32_t bits = slot < 8 ? Load32(kMasks + 4 * slot) : kPairBits[slot - 8];
     isHeld = bits != 0 && (held & bits) == bits;
+  }
+  // The action's own binding held on the controller counts too. With a menu
+  // up the controller reaches the game as it is, for the menu, but the game
+  // still asks this as the Quick Menu or a pause opens and closes: Block held
+  // on its binding all along was not held for it there, and the essence held
+  // back was absorbed (#210). The same in play while a binding's button is
+  // kept from the game for a moment (what closed a menu, a pair's wait).
+  if (!isHeld && (action == kBlock || action == kStrong)) {
+    // (as of the controller's last read, a moment ago: one unplugged is read
+    // no more)
+    int64_t now = NowMs();
+    for (auto& user : g_bindingDownAt) {
+      int64_t at = user[action == kStrong].load(std::memory_order_relaxed);
+      isHeld |= at != 0 && now - at < 250;
+    }
   }
   ctx.r3.u64 = isHeld ? 1 : 0;
 }
