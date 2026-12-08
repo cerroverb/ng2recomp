@@ -295,3 +295,29 @@ REX_HOOK_RAW(sub_83735CD8) {
   }
   __imp__sub_83735CD8(ctx, base);
 }
+
+// A stage's own damage (Chapter 10's acid): the story script lowers the
+// health in its copy of the player's state, and sub_82469B30(record, ?, copy)
+// writes that copy over the character, past the damage functions above. With
+// Infinite Health, a copy that would lower one of the player's health
+// segments keeps the character's.
+REX_EXTERN(__imp__sub_82469B30);
+REX_HOOK_RAW(sub_82469B30) {
+  uint32_t record = ctx.r3.u32, copy = ctx.r5.u32;
+  uint32_t player = ng2::guest::Load32(kPlayerRecord);
+  auto guest = [](uint32_t a) { return a >= 0x40000000 && a < 0xA0000000; };
+  if (REXCVAR_GET(cheat_infinite_health) && guest(record) && guest(copy) && guest(player) &&
+      ng2::guest::Load32(record) == player && copy != player) {
+    for (uint32_t i = 0; i < kSegmentCount; i++) {
+      uint32_t now = ng2::guest::Load16(player + kSegments + 2 * i);
+      uint32_t next = ng2::guest::Load16(copy + kSegments + 2 * i);
+      // (a script that empties a segment outright is let through: a death
+      // the stage means, not damage; the acid takes a little at a time)
+      bool emptied = next == 0 && now > 100;
+      if (now != 0xFFFF && next != 0xFFFF && next < now && !emptied) {
+        std::memcpy(ng2::guest::Virtual(copy + kSegments + 2 * i), ng2::guest::Virtual(player + kSegments + 2 * i), 2);
+      }
+    }
+  }
+  __imp__sub_82469B30(ctx, base);
+}
