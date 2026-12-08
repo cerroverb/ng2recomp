@@ -15,7 +15,7 @@ namespace ng2::guest {
 
 // Memory::TranslateVirtual's result without its calls: only the heap at
 // 0xE0000000-0xFFCFFFFF has a host offset (a page, where the host's allocation
-// granularity is over 4 KB, as on Windows), the same for the whole run.
+// granularity is over 4 KB: macOS on ARM), the same for the whole run.
 struct Bases {
   uint8_t* virtualBase;
   uint8_t* physicalBase;

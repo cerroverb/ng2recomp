@@ -136,6 +136,24 @@ class Ng2App : public rex::ReXApp {
 #ifdef _WIN32
     ng2::windows_setup::TuneProcess();
 #endif
+    // The generated code and the runtime must agree on the 0xE0000000
+    // heap's host offset (REX_PHYS_HOST_OFFSET in generated/default/ng2_pch.h
+    // against the heap's own): code generated for the other rule would read
+    // and write a page off there, without a crash.
+    {
+      auto* memory = rex::Runtime::instance()->memory();
+      uint32_t runtime_offset = uint32_t(memory->TranslateVirtual<uint8_t*>(0xE0000000u) -
+                                         (memory->virtual_membase() + 0xE0000000u));
+      if (runtime_offset != REX_PHYS_HOST_OFFSET(0xE0000000u)) {
+        REXLOG_ERROR("The generated code's host offset for 0xE0000000 ({:#x}) is not the runtime's "
+                     "({:#x}): run the code generator again and rebuild",
+                     uint32_t(REX_PHYS_HOST_OFFSET(0xE0000000u)), runtime_offset);
+        rex::ShowSimpleMessageBox(rex::SimpleMessageBoxType::Error,
+                                  "This build is broken (its generated code does not match its "
+                                  "runtime). Please report it.");
+        std::_Exit(1);
+      }
+    }
     // The recompiled code is Title Update 3's. With another update (or none)
     // next to default.xex the game's data wouldn't fit that code.
     std::error_code ec;

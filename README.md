@@ -129,7 +129,7 @@ folder.
 2. Run `ng2.exe`. The first time it asks about portable mode (below), then for the game, Title Update 3 and the DLC as on Linux; a
    disc image or package is copied into `%LOCALAPPDATA%\NinjaGaiden2\game`.
 
-Needs Windows 10 or 11 (64-bit). The Microsoft Visual C++ runtime DLLs are included.
+Needs Windows 10 (version 1803 or later) or 11, 64-bit. The Microsoft Visual C++ runtime DLLs are included.
 
 Both packages carry the game twice, for any PC with SSE4.2 and for one with AVX2 (most PCs since
 2013, the Steam Deck): the faster one is used where the CPU has it. `NG2_NO_AVX2=1` keeps the other.
