@@ -160,12 +160,22 @@ constexpr Action kTable[kActions] = {
 
 void (*g_store)(const char* name, const std::string& value) = nullptr;
 
+// The bindings are settings looked up by name (a hash and a string each):
+// what reads them once a frame keeps its own copy, taken again after a
+// write here, and a few times a second for writes from elsewhere (the
+// settings file, the console).
+std::atomic<uint32_t> g_bindingsVersion{1};
+constexpr int64_t kBindingsRecheckMs = 250;
+
+int64_t NowMs();
+
 void Store(const char* name, const std::string& value) {
   if (g_store) {
     g_store(name, value);
   } else {
     rex::cvar::SetFlagByName(name, value);
   }
+  g_bindingsVersion.fetch_add(1);
 }
 
 std::array<std::string, 2> Keys(int action) {
@@ -189,7 +199,7 @@ void StoreKeys(int action, const std::array<std::string, 2>& keys) {
   Store(kTable[action].key, b.empty() ? a : a + "," + b);
 }
 
-int PadOf(int action) {
+int PadOfNow(int action) {
   if (!kTable[action].pad) {
     return kNone;
   }
@@ -197,6 +207,22 @@ int PadOf(int action) {
   bool pair = IsPair(binding) && PadPairs(action) && First(binding) < kButtons &&
               Second(binding) < kButtons && First(binding) < Second(binding) && binding < 0x200;
   return pair || (binding >= 0 && binding < kButtons) ? binding : kNone;
+}
+
+int PadOf(int action) {
+  static std::atomic<int> copy[kActions];
+  static std::atomic<uint32_t> copyVersion{0};
+  static std::atomic<int64_t> copyAt{0};
+  uint32_t version = g_bindingsVersion.load();
+  int64_t now = NowMs();
+  if (copyVersion.load() != version || now - copyAt.load() >= kBindingsRecheckMs) {
+    for (int a = 0; a < kActions; a++) {
+      copy[a].store(PadOfNow(a), std::memory_order_relaxed);
+    }
+    copyAt.store(now);
+    copyVersion.store(version);
+  }
+  return copy[action].load(std::memory_order_relaxed);
 }
 
 bool AllDefault() {
@@ -232,6 +258,14 @@ void AddKeys(std::string& list, const std::string& key) {
 
 // The keyboard pad's lists from the actions' keys.
 void ApplyKeys() {
+  static uint32_t checkedVersion = 0;
+  static int64_t checkedAt = 0;
+  uint32_t version = g_bindingsVersion.load();
+  int64_t now = NowMs();
+  if (checkedVersion == version && now - checkedAt < kBindingsRecheckMs) {
+    return;
+  }
+  checkedVersion = version, checkedAt = now;
   std::string signature;
   for (int a = 0; a < kActions; a++) {
     signature += rex::cvar::GetFlagByName(kTable[a].key) + ';' + std::to_string(PadOf(a)) + ';';
@@ -627,10 +661,14 @@ struct RemapState {
   uint8_t menuHeld;
 };
 RemapState g_remap[4] = {};
-// Per user, with bindings of the player's own: when Block's and Strong
-// Attack's bindings were last read down on the controller itself (NowMs; 0:
-// up), whatever the game is given, for sub_82411598 below (#210).
-std::atomic<int64_t> g_bindingDownAt[4][2] = {};
+// Per user, with bindings of the player's own: when Block's, Strong
+// Attack's and 1st-Person View's bindings were last read down on the
+// controller itself (NowMs; 0: up), whatever the game is given, for
+// sub_82411598 and sub_823A29D0 below (#210).
+std::atomic<int64_t> g_bindingDownAt[4][3] = {};
+// Per user: when the controller last reached the game as it is, for a menu,
+// with bindings of the player's own (NowMs; 0: the bindings are applied).
+std::atomic<int64_t> g_menuRawAt[4] = {};
 
 void ResetRemap(RemapState& s) {
   uint8_t menuHeld = s.menuHeld;
@@ -677,6 +715,7 @@ void Remap(uint32_t user, rex::input::X_INPUT_STATE& state) {
   RemapState& s = g_remap[user];
   auto& pad = state.gamepad;
   uint16_t buttons = pad.buttons;
+  const bool inMenu = InMenuForRemap();
   {
     bool identity = g_identity.load(std::memory_order_relaxed);
     auto down = [&](int button) {
@@ -685,19 +724,26 @@ void Remap(uint32_t user, rex::input::X_INPUT_STATE& state) {
              : button == 7 ? pad.right_trigger > kDown
                            : (buttons & kClickBits[button - 8]) != 0;
     };
-    bool held[2] = {};
+    bool held[3] = {};
     for (int a = 0; a < kActions && !identity; a++) {
       int binding = g_binding[a].load(std::memory_order_relaxed);
-      if ((kTable[a].id == kBlock || kTable[a].id == kStrong) && kTable[a].pad && binding != kNone) {
-        held[kTable[a].id == kStrong] = down(First(binding)) && (!IsPair(binding) || down(Second(binding)));
+      Id id = kTable[a].id;
+      if ((id == kBlock || id == kStrong || id == kFirstPerson) && kTable[a].pad && binding != kNone) {
+        // (1st-Person View: only while still on the game's own button for
+        // it, LB. On another, the game's test, on the controller as it is,
+        // can't tell it from what LB is bound to now.)
+        bool own = id != kFirstPerson || binding == 4;  // (4: LB)
+        held[id == kBlock ? 0 : id == kStrong ? 1 : 2] =
+            own && down(First(binding)) && (!IsPair(binding) || down(Second(binding)));
       }
     }
     int64_t now = NowMs();
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
       g_bindingDownAt[user][i].store(held[i] ? now : 0, std::memory_order_relaxed);
     }
+    g_menuRawAt[user].store(!identity && inMenu ? now : 0, std::memory_order_relaxed);
   }
-  if (InMenuForRemap()) {
+  if (inMenu) {
     ResetRemap(s);
     s.menuHeld = (buttons & 0x1000 ? 1 : 0) | (buttons & 0x2000 ? 2 : 0) | (buttons & 0x10 ? 4 : 0) |
                  (buttons & 0x20 ? 8 : 0);
@@ -1081,4 +1127,32 @@ REX_HOOK_RAW(sub_836DC4F0) {
   Store32(at, index);
   __imp__sub_836DC4F0(ctx, base);
   Store32(at, game);
+}
+
+// An action's buttons (sub_823A29D0(action): the masks of the slots holding
+// it), which the game tests in the pad's held buttons for 1st-Person View.
+// With a menu up the controller reaches the game as it is, and the game can
+// still act on it for a moment: with Block on LB, opening the Quick Menu
+// while Ryu's guard was broken turned to 1st-Person View, LB's own action
+// (#210). While that lasts, 1st-Person View has no buttons unless it is still
+// on LB and LB is held.
+REX_EXTERN(__imp__sub_823A29D0);
+REX_HOOK_RAW(sub_823A29D0) {
+  using namespace ng2::rebind;
+  uint32_t action = ctx.r3.u32;
+  __imp__sub_823A29D0(ctx, base);
+  if (action != kFirstPerson || ctx.r3.u32 == 0) {
+    return;
+  }
+  int64_t now = NowMs();
+  bool raw = false, down = false;
+  for (int user = 0; user < 4; user++) {
+    int64_t at = g_menuRawAt[user].load(std::memory_order_relaxed);
+    raw |= at != 0 && now - at < 250;
+    at = g_bindingDownAt[user][2].load(std::memory_order_relaxed);
+    down |= at != 0 && now - at < 250;
+  }
+  if (raw && !down) {
+    ctx.r3.u64 = 0;
+  }
 }
