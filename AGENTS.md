@@ -71,6 +71,10 @@ devices, and none of the player's settings or saves.
   `tools/stage_sweep.sh <out dir> [scenario ...]` runs them one after another (default: the
   chapters, 150 s each) and writes `report.txt`, `report.csv` and `sheet.png` (tools/stage_report.py:
   status, frame rate, GPU time, warnings and errors per scenario).
+- Story script test switches (src/room_jump.cpp, its comments): `NG2_TEST_EVENT=<event>:<offset>@<s>,...`
+  starts story events at a script offset, `NG2_TEST_EVENT_PATCH=<event>:<offset>:<value>,...` patches their
+  scripts (a Test of Valor reached headless this way: docs in the file); `NG2_TEST_POS`, `NG2_TEST_POS_LOG`,
+  `NG2_TEST_INVINCIBLE` and `NG2_TEST_TRACE_HEIGHT` place, log and keep the player alive for repros.
 - The native renderer draws by default; to compare with Xenia's set `NG2_RENDERER=xenos` and add
   `--gpu_plugin=xenos --headless` (Xenia's draws cutscenes black in this build).
 
