@@ -17,6 +17,14 @@ the "Shadows" option (Graphics page, `shadows`). Addresses are Title Update 3.
   leaves it. Those casters leave the main pass in the same frames: the game's own CPU
   visibility (the GPU stream has no occlusion queries).
 - With enemies around, the map covers more, so every shadow is smaller and blurrier.
+- The receivers (e.g. ps 820B17F0) compute var = saturate(ShadowData.x + M2 - M1^2),
+  p = var / (var + d^2), light = ShadowData.w + ShadowData.y * p^ShadowData.z, with ShadowData
+  always (0.001, 0.6, 1, 0.4) (0.4 stored as 0x3ECCCCCC) and d the receiver's depth below the
+  casters' in map units. Tested for #216 (12-11): scaling the 0.001 floor down with the area, even
+  to 0, changes nothing visible in fights (areas 9-20); forcing it to 0.05 erases the shadows. So
+  the faint shadows there come from the blurred map's own variance (few texels per character,
+  mixed with the empty map around them), not from the floor. Only more texels help: a tighter fit
+  ("Steady") or a bigger map.
 
 Same on Xenia Edge and the console:
 - A Xenia Edge stream of Mission 1 (2607 frames) has 41 one-frame jumps over 2%, up to
