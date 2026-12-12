@@ -11107,9 +11107,45 @@ void OnDraw(uint32_t device, uint32_t primitive, uint32_t startVertex, uint32_t 
   SendRecord();
 }
 
+namespace {
+thread_local bool t_inlineUnblended = false;
+thread_local bool t_resolvesSkipped = false;
+}
+
+void SetInlineDrawsUnblended(bool on) {
+  t_inlineUnblended = on;
+}
+
+void SetResolvesSkipped(bool on) {
+  t_resolvesSkipped = on;
+}
+
+bool ResolvesSkipped() {
+  return t_resolvesSkipped;
+}
+
 void OnBeginVertices(uint32_t device, uint32_t primitive, uint32_t vertexCount, uint32_t stride,
                      uint32_t vertexData) {
   g_lastDevice = device;
+  // (SetInlineDrawsUnblended) The draw's state is read from the device's registers in this call: the first
+  // target's blend control (RB_BLENDCONTROL0, 0x2201) as "source, as it is" for it, then as the game had it.
+  struct Unblended {
+    uint8_t* reg = nullptr;
+    uint8_t kept[4];
+    explicit Unblended(uint32_t device) {
+      if (t_inlineUnblended) {
+        static constexpr uint8_t kSourceOnly[4] = {0x00, 0x01, 0x00, 0x01};
+        reg = guest::Virtual(device + 0x2934 + 4);
+        std::memcpy(kept, reg, 4);
+        std::memcpy(reg, kSourceOnly, 4);
+      }
+    }
+    ~Unblended() {
+      if (reg) {
+        std::memcpy(reg, kept, 4);
+      }
+    }
+  } unblended(device);
   std::unique_lock lock(g_worker.producer);
   if (!Recording()) {
     lock.unlock();

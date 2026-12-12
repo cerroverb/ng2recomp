@@ -47,6 +47,13 @@ void KeepMovieShown();
 constexpr uint32_t kMaxClearRects = 64;
 void OnClear(uint32_t device, uint32_t rectCount, const int32_t (*rects)[4], uint32_t flags,
              uint32_t color, float z, uint32_t stencil);
+// The calling thread's draws from vertices given with the call (BeginVertices) go to the first render target
+// unblended while on, whatever blend the game set for them: a picture the game adds over the screen then
+// replaces it (frame_wait.cpp, the white-out).
+void SetInlineDrawsUnblended(bool on);
+// The calling thread's resolves are left out while on (d3d_hooks.cpp): the textures keep what they had.
+void SetResolvesSkipped(bool on);
+bool ResolvesSkipped();
 void OnResolve(uint32_t device, uint32_t flags, uint32_t sourceRect, uint32_t destTexture,
                uint32_t destPoint, uint32_t clearColor, float clearZ, uint32_t clearStencil);
 void OnSwap(uint32_t device, uint32_t frontBuffer);
