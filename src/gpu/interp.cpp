@@ -2099,7 +2099,15 @@ std::shared_ptr<InterpFrames> BuildInterpFrames(uint32_t slot, uint64_t frameCou
         // frames after it carried the time: three frames' pictures waiting in
         // the presenter, the render thread waiting 16 ms a frame for room
         // there, the game at 53 and its menus slow to answer.)
-        g.latencyNs = std::min<int64_t>(int64_t(g.intervalNs), window);
+        // A slow screen's frame (the Game Over: its scene drawn every second
+        // frame, the partial frames between hidden): its full frames' span,
+        // which it keeps. With the game's usual frame (its presents, the
+        // partial ones too: half the span) the first quarter of the pictures
+        // came before they were made and was left out each frame: the last
+        // picture held 33 ms, then half the motion at once (#215). (At most
+        // two and a quarter presents: a hitch on a slow screen isn't kept.)
+        const int64_t interval = int64_t(g.intervalNs);
+        g.latencyNs = g.slow ? std::min<int64_t>(window, 2 * interval + interval / 4) : std::min<int64_t>(interval, window);
         const int64_t target = ready + g.latencyNs;
         // The times follow the display, not its nominal rate: where the
         // presenter shows the pictures after their time (a display at

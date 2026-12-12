@@ -619,6 +619,17 @@ uint64_t LogicFrameId() {
   return g_logicFrameId.load(std::memory_order_acquire);
 }
 
+// (set and read on the render thread; other threads' swaps, the D3D keep-alive's, aren't held)
+static std::atomic<uint64_t> g_singlePassTick{~0ull};
+
+void HoldSinglePassThisTick() {
+  g_singlePassTick.store(LogicFrameId(), std::memory_order_relaxed);
+}
+
+bool SinglePassHeld() {
+  return t_onRenderThread && g_singlePassTick.load(std::memory_order_relaxed) == LogicFrameId();
+}
+
 float SubFrameAlpha() {
   if (CurrentPhase() == Phase::kDisabled) {
     return 1.0f;
@@ -788,6 +799,9 @@ bool PrepareVfrSwapContinue() {
       return false;
     }
   }
+  if (SinglePassHeld()) {
+    return false;
+  }
   return (SteadyNs() < g_windowEndNs) && (ng2::guest::Load32(kQuitFlag) == 0);
 }
 
@@ -908,7 +922,7 @@ bool PrepareFixed120SwapContinue() {
                   g_snapshot.vblankInterval);
     }
   }
-  if (ng2::guest::Load32(kQuitFlag) != 0) {
+  if (ng2::guest::Load32(kQuitFlag) != 0 || SinglePassHeld()) {
     return false;
   }
   return idx + 1 < count;

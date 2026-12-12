@@ -82,6 +82,11 @@ bool Is30FpsSubFrameMode();
 // Monotonic 60 Hz logic frame generation id (incremented once per logic frame).
 uint64_t LogicFrameId();
 
+// Render thread (false on others), during a pass: this logic frame gets no further passes (for a frame the game keeps a copy of,
+// which a later pass's would replace). At 120 FPS (Fixed) the pass then waits the whole tick (d3d_hooks.cpp).
+void HoldSinglePassThisTick();
+bool SinglePassHeld();
+
 // Continuous interpolation fraction within the current logic frame:
 // Fixed 120: (idx + 1) / count; VFR: clamp((t_now - T_start) / T_period, 0, 1).
 float SubFrameAlpha();

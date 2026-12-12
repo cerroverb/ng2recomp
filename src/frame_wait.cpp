@@ -569,6 +569,73 @@ REX_HOOK_RAW(sub_82333C20) {
   __imp__sub_82333C20(ctx, base);
 }
 
+// The white-out before a stage change (a Test of Valor's vortex; sub_83649FE0, called by the render thread once
+// a rendered frame while it runs): a radial blur step, then a saved copy of the screen added over the picture
+// (sub_8364A6F8), the result saved as the next frame's copy: each frame builds on the last, up to white. It keeps
+// its place in a frame count (0x83ACB264: 0-90 in, held at 90 until the new stage is ready, 90-180 out) and keeps
+// the last frame's "a load has begun" byte (0x842F26E6, from 0x84168AF7), under which it leaves the picture alone
+// for the loading screen's frozen copy, which the game takes of the same frame. At high FPS it ran once a pass:
+// twice as fast, and on the tick a load began the second pass found the byte set by the first and drew the scene
+// without the white, which the game then saved as the frozen picture: Ryu on the vortex again until the arena was
+// in (#214). It now steps once a tick, in the first pass. A later pass shows the first's result: the saved copy
+// at full strength and unblended, so in place of the picture and not added to it, and not saved again (the
+// copy's alpha, which sets how much of it the next frame adds, would not be the first pass's), with the count
+// and the byte as the first pass left them. The tick a load begins has the one pass, for the frozen copy to be
+// that pass's.
+namespace {
+thread_local bool t_whiteOutCopy = false;
+}
+
+REX_EXTERN(__imp__sub_8364A6F8);
+REX_HOOK_RAW(sub_8364A6F8) {
+  ng2::video::SetInlineDrawsUnblended(t_whiteOutCopy);
+  __imp__sub_8364A6F8(ctx, base);
+  ng2::video::SetInlineDrawsUnblended(false);
+  ng2::video::SetResolvesSkipped(t_whiteOutCopy);  // (until the white-out's routine returns)
+}
+
+REX_EXTERN(__imp__sub_83649FE0);
+REX_HOOK_RAW(sub_83649FE0) {
+  constexpr uint32_t kCount = 0x83ACB264, kLoadSeen = 0x842F26E6, kFullStrength = 90;
+  if (!t_renderThread || !ng2::high_fps::IsActive() || !ng2::video::IsNativeRenderer()) {
+    __imp__sub_83649FE0(ctx, base);
+    return;
+  }
+  static uint64_t tick = ~0ull;
+  static uint32_t countBefore = 0, countAfter = 0;
+  static uint8_t loadSeenBefore = 0, loadSeenAfter = 0;
+  auto setCount = [](uint32_t count) {
+    *reinterpret_cast<uint32_t*>(ng2::guest::Virtual(kCount)) = rex::byte_swap(count);
+  };
+  const uint64_t now = ng2::high_fps::LogicFrameId();
+  // (A count changed since the first pass, a white-out started again by the main thread: a first pass too.)
+  if (ng2::high_fps::IsFirstSubFrame() || tick != now || ng2::guest::Load32(kCount) != countAfter) {
+    tick = now;
+    countBefore = ng2::guest::Load32(kCount);
+    loadSeenBefore = *ng2::guest::Virtual(kLoadSeen);
+    __imp__sub_83649FE0(ctx, base);
+    countAfter = ng2::guest::Load32(kCount);
+    loadSeenAfter = *ng2::guest::Virtual(kLoadSeen);
+    if (!loadSeenBefore && loadSeenAfter) {
+      ng2::high_fps::HoldSinglePassThisTick();
+    }
+    return;
+  }
+  *ng2::guest::Virtual(kLoadSeen) = loadSeenBefore;
+  if (loadSeenBefore) {
+    setCount(countBefore);  // (a load under way: nothing of its own drawn)
+    __imp__sub_83649FE0(ctx, base);
+  } else {
+    setCount(kFullStrength);
+    t_whiteOutCopy = true;
+    __imp__sub_83649FE0(ctx, base);
+    t_whiteOutCopy = false;
+    ng2::video::SetResolvesSkipped(false);
+  }
+  setCount(countAfter);
+  *ng2::guest::Virtual(kLoadSeen) = loadSeenAfter;
+}
+
 // Render-pass MmSetAddressProtect (sub_83834818): sub_822F16D0 toggles 5
 // dynamic render ring buffers between X_PAGE_READWRITE|WRITECOMBINE (1028)
 // before 3D work and X_PAGE_READONLY (2) after 3D work — 10 VirtualProtect()
