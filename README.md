@@ -4,8 +4,6 @@
 
 **A PC port of Ninja Gaiden II by static recompilation.**
 
-Maintainers wanted. [MAINTAINING.md](MAINTAINING.md) explains how this fork's automatic builds work and how to run them without their current maintainer.
-
 A native Linux and Windows version of *Ninja Gaiden II* (Xbox 360, 2008), made by statically
 recompiling the game's own PowerPC code to run directly on a PC, not an emulator. It is built on the
 [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) and draws with its own Vulkan renderer, which
