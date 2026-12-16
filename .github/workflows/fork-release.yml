@@ -114,6 +114,16 @@ jobs:
           if grep -nE '^(<<<<<<<|=======$|>>>>>>>)' $FILES; then echo "::error::Conflict markers left"; exit 1; fi
           git add $FILES && git commit -q --no-edit
 
+      - name: Keep this fork's workflows
+        # The job's token may not push changes to .github/workflows (GitHub refuses them without the workflows permission, as
+        # upstream v0.9.12's ci.yml did), so the merge keeps this fork's workflows as they were. Upstream's CI does not run here anyway
+        run: |
+          [ -n "$(git diff --name-only "origin/$BRANCH" HEAD -- .github/workflows)" ] || exit 0
+          git rm -rq .github/workflows
+          git checkout "origin/$BRANCH" -- .github/workflows
+          git commit -q --amend --no-edit
+          echo "kept this fork's .github/workflows over $UP's" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Disk space
         # (the runner's preinstalled Android SDK, .NET and GHC: the build needs about 10 GB)
         run: |
