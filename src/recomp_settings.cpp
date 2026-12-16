@@ -45,6 +45,7 @@
 #include "gpu/menu_label.h"
 #include "high_fps/high_fps.h"
 #include "recomp_settings.h"
+#include "guest_addrs.h"
 #include "overlay.h"
 #include "achievements.h"
 #include "settings_panel.h"
@@ -90,24 +91,12 @@ constexpr uint32_t kOptionsScreen = 9;
 // Options state (sub_823E59A0): the page (0 the category list, 1 Game
 // Settings, past 11 closes Options), the page before this frame's, the
 // depth, and a cursor per page.
-constexpr uint32_t kPage = 0x83D017B0;
-constexpr uint32_t kLastPage = 0x83D017B4;
-constexpr uint32_t kDepth = 0x83D017B8;
-constexpr uint32_t kCursors = 0x83D017CC;
+using namespace ng2::addrs::options;
 constexpr uint32_t kCategoryPage = 0;
 constexpr uint32_t kClosed = 0xFF;  // what the category list's Back sets
-// The pad state, the player's pad, and the menu model.
-constexpr uint32_t kPadState = 0x84F5BBD8;
-constexpr uint32_t kPlayerPad = 0x84C3DA3E;
-constexpr uint32_t kMenuModel = 0x8532EDB0;
-constexpr uint32_t kCursorSound = 0x8206EE68;  // the float the sounds take
 constexpr uint32_t kEnter = 6;
 constexpr uint32_t kLeave = 7;
 
-// An arrow list (made once: its arrows are the title panel's pictures).
-constexpr uint32_t kListVtable = 0x822869B0;
-constexpr uint32_t kListSize = 0x270;
-constexpr uint32_t kPlayTimeText = 0x859F5574;  // UTF-16, from sub_836D0E90
 constexpr uint32_t kPageRows = 0x10;           // a page object's row count
 constexpr uint32_t kMaxPageRows = 32;  // a page's settings
 
@@ -251,6 +240,8 @@ constexpr Setting kSettings[] = {
     {u"Screen Shake", {u"On", u"Off"}, 2, "screen_shake", Kind::kOnOff},
     // (cheats.cpp)
     {u"Infinite Ammo", {u"On", u"Off"}, 2, "cheat_infinite_ammo", Kind::kOnOff},
+    {u"Auto Guard", {u"On", u"Off"}, 2, "cheat_auto_guard", Kind::kOnOff},
+    {u"Ultimate Techniques", {u"Original", u"No Essence", u"Off"}, 3, "ut_mode", Kind::kLevel},
 };
 // The window sizes for the chosen aspect ratio.
 const WindowSize* WindowSizes() {
@@ -329,7 +320,7 @@ constexpr Page kPages[] = {
     // shows for its sixth category; builder sub_836D57B8), run as page 11
     // (the Options loop runs page 6 inline, 11 through sub_823E7C40); no
     // Restore Defaults of its own: ours.
-    {u"Gameplay", 11, 0x400, {{Row(27), Row(31), Row(32)}}, 3, 6},
+    {u"Gameplay", 11, 0x400, {{Row(27), Row(31), Row(32), Row(44)}}, 4, 6},
     // On the Options screen's page object for Return to Main Menu (8), an
     // empty page it makes and never shows (ShowControlsPage), run as page 7
     // (Restore Default's: its handler sub_823E82E0); its Restore Defaults is
@@ -339,8 +330,8 @@ constexpr Page kPages[] = {
     {u"Achievements", 7, 0x1E0, {}, 0, 8, false, true},
     // Last: on the title its question until unlocked, in game only once unlocked.
     {u"Cheats", 3, 0x13E0,
-     {{Row(8), Row(9), Row(34), Row(35), Row(11), Row(42), Row(24), Row(25), Row(26)}},
-     9},
+     {{Row(8), Row(9), Row(34), Row(35), Row(11), Row(42), Row(43), Row(24), Row(25), Row(26)}},
+     10},
 };
 constexpr uint32_t kPageCount = std::size(kPages);
 constexpr std::u16string_view kRestoreText = u"Restore Defaults";
@@ -1695,6 +1686,8 @@ std::u16string_view NoteOf(std::string_view name) {
       {"cheat_one_hit_kill", u"Enemies fall to one hit."},
       {"cheat_instant_charge", u"Charged attacks without the wait."},
       {"cheat_infinite_ammo", u"Arrows and special shuriken are never used up."},
+      {"cheat_auto_guard", u"Ryu blocks any hit he could have guarded."},
+      {"ut_mode", u"No Essence: essence doesn't charge UTs. Off: disables UT charging."},
       {"skip_intro", u"Straight to the title screen."},
       {"modern_camera", u"The camera of Master Edition."},
       {"free_camera_ot_ut", u"Move the camera during Obliteration and Ultimate Techniques."},

@@ -3,7 +3,7 @@
 # SDK boilerplate lives in generated/rexglue.cmake.
 
 cmake_minimum_required(VERSION 3.25)
-project(ng2 VERSION 0.9.11 LANGUAGES CXX)
+project(ng2 VERSION 0.9.12 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -90,7 +90,9 @@ set(NG2_SOURCES
     src/camera.cpp
     src/screen_shake.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/camera_records.cpp"
+    src/gpu/kernel_waits.cpp
     src/gpu/video.cpp
+    src/gpu/video_draw_worker.cpp
     src/gpu/interp.cpp
     src/gpu/native_gpu.cpp
     src/gpu/win_display.cpp
@@ -183,6 +185,7 @@ else()
     add_executable(ng2_dump_image tools/dump_image/main.cpp)
     target_link_libraries(ng2_dump_image PRIVATE rex::runtime)
 
+    option(NG2_REBUILD_XENOS_RECOMP "Re-run XenosRecomp sub-build on every incremental build" OFF)
     include(ExternalProject)
     ExternalProject_Add(xenos_recomp
         SOURCE_DIR "${NG2_XENOS_RECOMP_DIR}"
@@ -195,7 +198,7 @@ else()
             -DXENOS_RECOMP_DXIL=OFF
         BUILD_BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/xenos_recomp/XenosRecomp/XenosRecomp"
         INSTALL_COMMAND ""
-        BUILD_ALWAYS ON)
+        BUILD_ALWAYS ${NG2_REBUILD_XENOS_RECOMP})
 
     set(NG2_SHADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders")
     set(NG2_SHADER_CACHE "${NG2_SHADER_DIR}/ng2_shader_cache.cpp")
@@ -269,6 +272,12 @@ target_link_libraries(ng2 PRIVATE plume)
 # Internal shaders (present, copies), HLSL compiled to SPIR-V with the DXC
 # that ships with XenosRecomp and embedded in the executable.
 set(NG2_DXC_DIR "${NG2_XENOS_RECOMP_DIR}/thirdparty/dxc-bin")
+if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+    set(NG2_DXC_ARCH arm64)
+else()
+    set(NG2_DXC_ARCH x64)
+endif()
+
 set(NG2_INTERNAL_SHADERS
     "fullscreen_vs:vs_6_0"
     "present_ps:ps_6_0"
@@ -293,8 +302,8 @@ foreach(_entry ${NG2_INTERNAL_SHADERS})
     add_custom_command(
         OUTPUT "${_cpp}"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${NG2_SHADER_DIR}/internal"
-        COMMAND ${CMAKE_COMMAND} -E env "LD_LIBRARY_PATH=${NG2_DXC_DIR}/lib/x64"
-            "${NG2_DXC_DIR}/bin/x64/dxc-linux" -T ${_profile} -E main -spirv
+        COMMAND ${CMAKE_COMMAND} -E env "LD_LIBRARY_PATH=${NG2_DXC_DIR}/lib/${NG2_DXC_ARCH}"
+            "${NG2_DXC_DIR}/bin/${NG2_DXC_ARCH}/dxc-linux" -T ${_profile} -E main -spirv
             -fvk-use-dx-layout -HV 2021 -Qstrip_debug -Fo "${_spv}" "${_hlsl}"
         COMMAND ${CMAKE_COMMAND} -DINPUT=${_spv} -DOUTPUT=${_cpp} -DNAME=g_${_name}
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_spirv.cmake"
