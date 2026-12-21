@@ -25,6 +25,8 @@ is supported and optional: it can be added on the first start or later.
   filtering, texture LOD bias, the game's bloom on, reduced or off
 - 16:9, 16:10, 21:9, 32:9 and 4:3: the 3D fills the screen, the HUD goes to the screen's corners,
   the menus and movies keep their own frame
+- Field of View from 45 to 90 degrees (30 to 100 in `ng2.toml`); cutscenes that can be skipped keep
+  the game's own
 - Keyboard and mouse, with the keys' own pictures in the game's button prompts; Xbox,
   PlayStation and Nintendo prompts, following the controller in use. The PlayStation, Nintendo
   and keyboard buttons are made from the game's own (its discs, plates and ovals, relettered)
@@ -35,8 +37,8 @@ is supported and optional: it can be added on the first start or later.
 - Skip intro and skip any cutscene; cheats: infinite health, ninpo and ammo, unlock difficulties and
   costumes, all weapons and ninpo, all crystal skulls, max health and ninpo
 - Low input latency and frame pacing on the display's own refreshes (options)
-- Frame Interpolation (experimental): higher frame rates while the game logic stays at 60 Hz
-- 120 FPS and Variable (experimental): the game's renderer draws extra frames between its 60 Hz ticks
+- 120 FPS (Fixed) and Variable (VFR), experimental: the game's renderer draws real extra frames between
+  its 60 Hz ticks, none blended from finished ones
 - Mods: game files replaced by files in a mods folder, nothing of the game's changed
 - Render pipelines made in the background and remembered between sessions, so new areas don't
   stutter; the game's movies decoded on the PC (FFmpeg)
@@ -167,8 +169,8 @@ Settings** in the in-game menu (Back, under Save Method). Changes apply at once 
 each defaults to the game's own behaviour.
 
 Categories include **Graphics** (render scale, MSAA, anisotropic filtering, hi-res shadows, bloom,
-post-effects), **Display** (window mode, aspect ratio, V-Sync, frame pacing, experimental 120 FPS /
-VFR), **Cheats**, **Interface** (HUD, hi-res font, FPS counter, button prompts, mouse sensitivity),
+post-effects), **Display** (window mode, aspect ratio, field of view, V-Sync, frame pacing, experimental
+120 FPS / VFR), **Cheats**, **Interface** (HUD, hi-res font, FPS counter, button prompts, mouse sensitivity),
 **Extras**, **Gameplay** (input latency, unlock difficulties, Modern Camera, OT/UT Free Camera), and
 **Controls** (full keyboard/mouse and controller rebinding).
 
@@ -249,9 +251,6 @@ Bugs the original game has too, fixed here:
 - Overlays and frame limiters that hook the game's presents (MSI Afterburner with RivaTuner, and the
   like) can upset frame pacing: if the game looks choppy at a steady 60 fps, close them completely
   (not only minimized) and try again.
-- Frame Interpolation (experimental): some objects or effects can flicker or judder. It is meant for
-  displays above 60 Hz and adds a little input latency. It is off in cutscenes for now, which play at
-  the game's own rate, until the problems it causes there are solved. Please report any issues with it.
 - 120 FPS and Variable (experimental) still have some issues: on quick moves like a jump or a fast
   turn, some elements of Ryu can look stuck in a different position for a moment. Variable is less
   smooth than 120 FPS (Fixed) for now. Please report any others.

@@ -14,7 +14,9 @@ each defaults to the game's own behaviour.
   too, where the game drops to 512x512); Bloom (on, reduced, off); Post-Effects (off: no blur, no white
   flashes); Screen Shake (off: the camera doesn't shake on hits, finishers and explosions)
 - **Display**: Window Mode (windowed, borderless, fullscreen) and Window Size; Aspect Ratio (16:9,
-  16:10, 21:9, 32:9, 4:3); V-Sync (Off, FIFO, Mailbox, Adaptive; a mode the driver lacks falls back
+  16:10, 21:9, 32:9, 4:3); Field of View (Default, or 45 to 90 vertical degrees; custom values 30 to
+  100 can also be set via `fov` in `ng2.toml`; cutscenes that can be skipped keep the
+  game's own FOV; one that can't may be drawn with yours); V-Sync (Off, FIFO, Mailbox, Adaptive; a mode the driver lacks falls back
   to FIFO); Frame Pacing (Timer, the game's own 60 Hz clock, or Auto: the game's frames on the
   display's own refreshes, measured from the frames reaching the screen, so no frame is shown
   twice for the drift on a screen a little off 60 Hz, as 59.94; it needs VK_KHR_present_wait, or on
@@ -25,7 +27,7 @@ each defaults to the game's own behaviour.
   refreshes by itself, whichever Frame Pacing is set; Frame Rate (60 FPS, 120 FPS (Fixed) or Variable
   (VFR), experimental: the game's renderer draws extra frames between each of the game's 60 Hz ticks, from
   game state blended between the ticks; Variable draws as many as the display holds, up to its VFR FPS
-  Limit, Match Refresh or 120 FPS; it turns Frame Interpolation off, and Frame Interpolation turns it off)
+  Limit, Match Refresh or 120 FPS)
 - **Cheats**: Infinite Health; Infinite Ninpo (each cast's ninpo filled back); One Hit Kill (any
   hit that does damage kills the enemy); Instant Charge (Ultimate Techniques charge at once); Infinite Ammo
   (arrows and special shuriken aren't used up); Auto Guard (Ryu automatically blocks any hit he could have

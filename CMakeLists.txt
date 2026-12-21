@@ -3,7 +3,7 @@
 # SDK boilerplate lives in generated/rexglue.cmake.
 
 cmake_minimum_required(VERSION 3.25)
-project(ng2 VERSION 0.9.12 LANGUAGES CXX)
+project(ng2 VERSION 0.9.13 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -93,7 +93,6 @@ set(NG2_SOURCES
     src/gpu/kernel_waits.cpp
     src/gpu/video.cpp
     src/gpu/video_draw_worker.cpp
-    src/gpu/interp.cpp
     src/gpu/native_gpu.cpp
     src/gpu/win_display.cpp
     src/gpu/menu_label.cpp

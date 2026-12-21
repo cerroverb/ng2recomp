@@ -54,6 +54,7 @@
 #include "menu_mouse.h"
 
 #include "aspect.h"
+#include "fov_math.h"
 
 REXCVAR_DEFINE_INT32(windowed_width, 0, "UI/Window",
                      "The window's width when not fullscreen (0: the default size)");
@@ -108,7 +109,6 @@ constexpr uint32_t kCategoryNames[] = {0x00, 0x01, 0x97, 0x03, 0x02, 0x04, 0x05,
 constexpr uint32_t kPlayTimeName = 0x2F;
 // Notes under the panel (NoteOf).
 constexpr std::u16string_view kAllWeaponsNote = u"Weapons given stay in your saves, even turned off.";
-constexpr std::u16string_view kInterpNote = u"Experimental: pictures blended from the game's last two frames.";
 // Frame Rate's description (high_fps/high_fps.cpp).
 constexpr std::u16string_view kFrameRateNote =
     u"Experimental: the game draws extra frames itself, between its 60 Hz ticks.";
@@ -121,10 +121,12 @@ constexpr uint32_t kSlotCount = 0x380;
 
 enum class Kind {
   kScale, kFiltering, kLevel, kOnOff, kPresent, kWindowMode, kWindowSize, kSamples, kAspect,
-  kSensitivity, kVfrLimit
+  kSensitivity, kVfrLimit, kFov
 };
 // Mouse Sensitivity's choices (mnk_sensitivity).
 constexpr double kSensitivities[] = {0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0};
+// Field of View's choices (fov; 0 = game default, otherwise vertical degrees).
+constexpr int32_t kFovPresets[] = {0, 45, 55, 60, 65, 70, 75, 80, 85, 90};
 // Render Scale's choices (render_scale).
 constexpr double kScales[] = {1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0};
 // VFR FPS Limit's choices (vfr_fps_limit; -2 = match the display's refresh
@@ -202,15 +204,6 @@ constexpr Setting kSettings[] = {
     {u"Input Latency", {u"Original", u"Low", u"Lowest"}, 3, "input_latency_level", Kind::kLevel},
     // The guest's vblanks on the display's refreshes (gpu/native_gpu.cpp).
     {u"Frame Pacing", {u"Auto", u"Timer"}, 2, "frame_pacing", Kind::kLevel},
-    // Pictures made between the game's frames: one each refresh of the
-    // display (Full Rate) or each second one (Half Rate; each one at 120 Hz
-    // and below, where a second one would leave none between), or one
-    // between each two of the game's frames (2x: 120 for its 60);
-    // gpu/interp.cpp. Nothing on a 60 Hz display but where the game itself
-    // runs at 30 or less.
-    // (Short: a longer choice is squeezed narrow to fit.)
-    {u"Frame Interpolation", {u"Off", u"Full Rate", u"Half Rate", u"2x"}, 4,
-     "frame_interpolation", Kind::kLevel},
     // The 1024x1024 shadow map in fights too (extras.cpp).
     {u"Shadows", {u"Original", u"Hi-Res"}, 2, "shadows", Kind::kLevel},
     // Master Edition's camera (camera.cpp); camera control in OT and UT.
@@ -228,7 +221,7 @@ constexpr Setting kSettings[] = {
     // An unlock shown in the bottom right corner (achievements.cpp).
     {u"Achievement Notifications", {u"On", u"Off"}, 2, "achievement_notifications", Kind::kOnOff},
     // Frame Rate mode: 0 = 60 FPS, 1 = 120 FPS (Fixed), 2 = Variable (VFR)
-    // (high_fps/high_fps.cpp; mutually exclusive with Frame Interpolation).
+    // (high_fps/high_fps.cpp).
     {u"Frame Rate", {u"60 FPS", u"120 FPS (Fixed)", u"Variable (VFR)"}, 3, "frame_rate_mode", Kind::kLevel},
     // VFR frame rate cap (high_fps/high_fps.cpp).
     {u"VFR FPS Limit",
@@ -242,6 +235,9 @@ constexpr Setting kSettings[] = {
     {u"Infinite Ammo", {u"On", u"Off"}, 2, "cheat_infinite_ammo", Kind::kOnOff},
     {u"Auto Guard", {u"On", u"Off"}, 2, "cheat_auto_guard", Kind::kOnOff},
     {u"Ultimate Techniques", {u"Original", u"No Essence", u"Off"}, 3, "ut_mode", Kind::kLevel},
+    {u"Field of View",
+     {u"Default", u"45", u"55", u"60", u"65", u"70", u"75", u"80", u"85", u"90"},
+     10, "fov", Kind::kFov},
 };
 // The window sizes for the chosen aspect ratio.
 const WindowSize* WindowSizes() {
@@ -307,20 +303,20 @@ constexpr PageRow Row(uint32_t setting) {
 }
 constexpr Page kPages[] = {
     {u"Graphics", 1, 0x2BB0,
-     {{Row(0), Row(37), Row(3), Row(1), Row(21), Row(33), Row(30), Row(2), Row(20), Row(41)}},
+     {{Row(0), Row(36), Row(3), Row(1), Row(21), Row(32), Row(29), Row(2), Row(20), Row(40)}},
      10},
-    {u"Display", 2, 0x1CC0, {{Row(4), Row(5), Row(14), Row(6), Row(28), Row(39), Row(40), Row(29)}}, 8},
+    {u"Display", 2, 0x1CC0, {{Row(4), Row(5), Row(14), Row(44), Row(6), Row(28), Row(38), Row(39)}}, 8},
     {u"Interface", 4, 0x26A0,
-     {{Row(19), Row(23), Row(22), Row(7), Row(15), Row(16), Row(38)}},
+     {{Row(19), Row(23), Row(22), Row(7), Row(15), Row(16), Row(37)}},
      7},
     // The Audio Settings page (5, builder sub_836D54F8, which stores its
     // page number at +12; Restore Defaults at +0x1380).
-    {u"Extras", 5, 0x1460, {{Row(12), Row(13), Row(17), Row(18), Row(10), Row(36)}}, 6},
+    {u"Extras", 5, 0x1460, {{Row(12), Row(13), Row(17), Row(18), Row(10), Row(35)}}, 6},
     // Shown on the Copyright Information page (6: what the category list
     // shows for its sixth category; builder sub_836D57B8), run as page 11
     // (the Options loop runs page 6 inline, 11 through sub_823E7C40); no
     // Restore Defaults of its own: ours.
-    {u"Gameplay", 11, 0x400, {{Row(27), Row(31), Row(32), Row(44)}}, 4, 6},
+    {u"Gameplay", 11, 0x400, {{Row(27), Row(30), Row(31), Row(43)}}, 4, 6},
     // On the Options screen's page object for Return to Main Menu (8), an
     // empty page it makes and never shows (ShowControlsPage), run as page 7
     // (Restore Default's: its handler sub_823E82E0); its Restore Defaults is
@@ -330,7 +326,7 @@ constexpr Page kPages[] = {
     {u"Achievements", 7, 0x1E0, {}, 0, 8, false, true},
     // Last: on the title its question until unlocked, in game only once unlocked.
     {u"Cheats", 3, 0x13E0,
-     {{Row(8), Row(9), Row(34), Row(35), Row(11), Row(42), Row(43), Row(24), Row(25), Row(26)}},
+     {{Row(8), Row(9), Row(33), Row(34), Row(11), Row(41), Row(42), Row(24), Row(25), Row(26)}},
      10},
 };
 constexpr uint32_t kPageCount = std::size(kPages);
@@ -632,6 +628,23 @@ uint32_t ValueOf(const Setting& setting) {
     }
     case Kind::kAspect:
       return ng2::aspect::AspectIndex();
+    case Kind::kFov: {
+      int32_t value = GetInt(setting.name);
+      if (value <= 0) {
+        return 0;
+      }
+      // (Default counts as the game's own 50 degrees)
+      auto distance = [value](uint32_t i) {
+        return std::abs((i ? kFovPresets[i] : int32_t(ng2::fov::kDefaultFovDeg)) - value);
+      };
+      uint32_t nearest = 0;
+      for (uint32_t i = 1; i < std::size(kFovPresets); i++) {
+        if (distance(i) < distance(nearest)) {
+          nearest = i;
+        }
+      }
+      return nearest;
+    }
     case Kind::kOnOff:
       return GetSetting(setting.name) == "true" ? 0 : 1;
     case Kind::kPresent:
@@ -830,18 +843,13 @@ void SetValue(const Setting& setting, uint32_t value) {
       break;
     case Kind::kLevel:
       SetSetting(setting.name, std::to_string(value));
-      // Frame Interpolation and active Frame Rate modes (120 FPS / VFR) are mutually
-      // exclusive; on a 60 Hz V-Synced display 120 FPS (Fixed) is a no-op.
-      if (std::string_view(setting.name) == "frame_interpolation" && value != 0) {
-        SetSetting("frame_rate_mode", "0");
-      } else if (std::string_view(setting.name) == "frame_rate_mode" && value != 0) {
-        // (also when 120 FPS is unavailable here: it comes on by itself once it
-        // is available, and Frame Interpolation would then show On while off)
-        SetSetting("frame_interpolation", "0");
-      }
       break;
     case Kind::kSensitivity:
       SetSetting(setting.name, fmt::format("{}", kSensitivities[std::min<size_t>(value, std::size(kSensitivities) - 1)]));
+      break;
+    case Kind::kFov:
+      SetSetting(setting.name,
+                 std::to_string(kFovPresets[std::min<size_t>(value, std::size(kFovPresets) - 1)]));
       break;
     case Kind::kAspect: {
       // The window keeps its place in Window Size's list, at the new shape.
@@ -1097,12 +1105,15 @@ constexpr uint32_t kEntryStoragePrompt = 0x12C;
 constexpr uint32_t kTitleEntryCapacity = 12;
 constexpr uint32_t kTitleCursor = 0x853A4A64;
 constexpr uint32_t kPadPressed = 0x83C07FF8;  // + pad * 0x44: newly pressed buttons
-constexpr uint32_t kConfirmButtons = 0x150;
+constexpr uint32_t kConfirmButtons = 0x150, kBackButtons = 0x220;  // (the title menu's)
+
+std::atomic<bool> g_exitQuestionUp{false};  // EXIT GAME's question (RunExitQuestion)
 
 REX_EXTERN(__imp__sub_8366F4D0);
 void CheatsTitleMenu(PPCContext& ctx, uint8_t* base, void (*build)(PPCContext&, uint8_t*));
 REX_HOOK_RAW(sub_8366F4D0) {
   PutBackGame();
+  g_exitQuestionUp.store(false, std::memory_order_relaxed);
   CheatsTitleMenu(ctx, base, __imp__sub_8366F4D0);  // (Unlock Difficulties' paths)
   using ng2::guest::Load32;
   uint32_t count = Load32(kTitleEntryCount);
@@ -1209,12 +1220,53 @@ REX_HOOK_RAW(sub_823E4758) {
   __imp__sub_823E4758(ctx, base);
 }
 
-// The title menu's input: Confirm on the exit entry quits. (Each frame the
-// menu is up: perf_overlay.cpp shows the version then.)
+// EXIT GAME asks first (#212): while its question is up the title menu's
+// entries aren't drawn and its input isn't run; ours is, in their place.
+void OpenExitQuestion();
+void RunExitQuestion(PPCContext& ctx, uint8_t* base);
+
+// The title menu's entries' draw: (the menu, 0x10 before its entries).
+REX_EXTERN(__imp__sub_836FE9F8);
+REX_HOOK_RAW(sub_836FE9F8) {
+  if (ctx.r3.u32 + 0x10 == kTitleEntries && g_exitQuestionUp.load(std::memory_order_relaxed)) {
+    return;
+  }
+  __imp__sub_836FE9F8(ctx, base);
+}
+
+// As the window's close button: the runtime ends the title and exits (a
+// plain quit runs a teardown that can wait on the game's threads).
+void ExitGame() {
+  if (!g_appContext) {
+    return;
+  }
+  REXLOG_INFO("title menu: exit");
+  g_appContext->CallInUIThread([] {
+    int count = 0;
+    SDL_Window** windows = SDL_GetWindows(&count);
+    SDL_Window* window = (windows && count > 0) ? windows[0] : nullptr;
+    SDL_free(windows);
+    if (window) {
+      SDL_Event event{};
+      event.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+      event.window.windowID = SDL_GetWindowID(window);
+      SDL_PushEvent(&event);
+    }
+  });
+}
+
+// The title menu's input: Confirm on the exit entry asks whether to quit.
+// (Each frame the menu is up: perf_overlay.cpp shows the version then.)
 void TitleMenuFrame();
 REX_EXTERN(__imp__sub_8366FBC0);
 REX_HOOK_RAW(sub_8366FBC0) {
   ng2::menu_mouse::NoteStage(false);  // (the title's: no stage)
+  if (g_exitQuestionUp.load(std::memory_order_relaxed)) {
+    RunExitQuestion(ctx, base);
+    TitleMenuFrame();
+    ng2::menu_mouse::NoteMenuInput();
+    return;
+  }
   // The pointer on an entry: the cursor there (before the menu's update,
   // which lights it); a click on none confirms nothing (its A taken out of
   // the pads' presses for this update).
@@ -1244,23 +1296,8 @@ REX_HOOK_RAW(sub_8366FBC0) {
   uint32_t player = *ng2::guest::Virtual(kPlayerPad);
   uint32_t cursor = Load32(kTitleCursor);
   if ((Load32(kPadPressed + player * 0x44) & kConfirmButtons) && cursor < Load32(kTitleEntryCount) &&
-      Load32(kTitleEntries + cursor * kTitleEntrySize + kEntryAction) == kExitAction &&
-      g_appContext) {
-    REXLOG_INFO("title menu: exit");
-    // As the window's close button: the runtime ends the title and exits
-    // (a plain quit runs a teardown that can wait on the game's threads).
-    g_appContext->CallInUIThread([] {
-      int count = 0;
-      SDL_Window** windows = SDL_GetWindows(&count);
-      SDL_Window* window = (windows && count > 0) ? windows[0] : nullptr;
-      SDL_free(windows);
-      if (window) {
-        SDL_Event event{};
-        event.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
-        event.window.windowID = SDL_GetWindowID(window);
-        SDL_PushEvent(&event);
-      }
-    });
+      Load32(kTitleEntries + cursor * kTitleEntrySize + kEntryAction) == kExitAction) {
+    OpenExitQuestion();
   }
 }
 
@@ -1670,11 +1707,11 @@ std::u16string_view NoteOf(std::string_view name) {
       {"shadows", u"Hi-Res: the larger shadow map in fights too."},
       {"bloom", u"The glow around bright lights."},
       {"aspect_ratio", u"The picture's shape. Window Size follows it."},
+      {"fov", u"Vertical field of view in degrees. Default uses the game's own."},
       {"windowed_width", u"The window's size when windowed."},
       {"present_mode", u"Off can tear. FIFO waits for each refresh."},
       {"input_latency_level", u"Low: frames shown as soon as drawn. Lowest: also none queued for the screen."},
       {"frame_pacing", u"Auto times frames to the display, Timer to the game's clock."},
-      {"frame_interpolation", kInterpNote},
       {"frame_rate_mode", kFrameRateNote},
       {"vfr_fps_limit", kVfrLimitNote},
       {"show_fps", u"The frame rate in a corner of the screen."},
@@ -1815,21 +1852,28 @@ void ShowPanel(const Page& page, bool focused, uint32_t layer = 0) {
            layer ? kInGameLayout : kTitleLayout);
 }
 
-// A frame's input for our panel.
-ng2::panel::Input PanelInput(PPCContext& ctx, uint8_t* base) {
-  using ng2::guest::Load32;
+// A frame's directions and pointer for our panel.
+ng2::panel::Input PanelMoves(PPCContext& ctx, uint8_t* base) {
   ng2::panel::Input input;
-  input.back = CallGuest(ctx, base, __imp__sub_823E42B0, {kPadState, 0, 0xFF, 0}) != 0;
-  uint32_t pad = Load32(kPadState);
+  uint32_t pad = ng2::guest::Load32(kPadState);
   uint32_t player = *ng2::guest::Virtual(kPlayerPad);
   auto direction = [&](uint32_t which) {
     return CallGuest(ctx, base, __imp__sub_823E3828, {pad, player, 1, 0, which}) != 0;
   };
   input.up = direction(0), input.down = direction(1), input.right = direction(2), input.left = direction(3);
-  input.confirm = CallGuest(ctx, base, __imp__sub_823E4158, {kPadState, 0, 0, 0}) != 0;
-  input.reset = CallGuest(ctx, base, __imp__sub_823E43B0, {kPadState}) != 0;
   input.pointer = ng2::menu_mouse::PointerActive() && ng2::menu_mouse::Pointer(&input.x, &input.y);
   input.click = ng2::menu_mouse::ClickedThisFrame() && ng2::menu_mouse::Pointer(&input.x, &input.y);
+  return input;
+}
+
+// A frame's input for our panel (the game's Back and Confirm checks play the
+// Options screen's sounds for them).
+ng2::panel::Input PanelInput(PPCContext& ctx, uint8_t* base) {
+  bool back = CallGuest(ctx, base, __imp__sub_823E42B0, {kPadState, 0, 0xFF, 0}) != 0;
+  ng2::panel::Input input = PanelMoves(ctx, base);
+  input.back = back;
+  input.confirm = CallGuest(ctx, base, __imp__sub_823E4158, {kPadState, 0, 0, 0}) != 0;
+  input.reset = CallGuest(ctx, base, __imp__sub_823E43B0, {kPadState}) != 0;
   return input;
 }
 
@@ -1853,6 +1897,63 @@ bool RunCheatsQuestion(PPCContext& ctx, uint8_t* base) {
   }
   return false;
 }
+
+}  // namespace
+
+// EXIT GAME's question, where the title menu's lower entries were (over the
+// dark grass: the mist above it is too bright for the font): Yes and No (No
+// picked first), with the title menu's sounds.
+ng2::panel::State g_exitQuestion{1};
+constexpr ng2::panel::Layout kExitLayout = [] {
+  ng2::panel::Layout layout;
+  layout.left = 560.0f, layout.right = 720.0f;  // (the pointer's; the texts are centered)
+  layout.top = 612.0f, layout.pitch = 38.0f, layout.size = 0x20;
+  return layout;
+}();
+void ShowExitQuestion() {
+  std::vector<ng2::overlay::Text> texts;
+  auto put = [&](float y, std::u16string text, float shade) {
+    float x = 640.0f - 0.5f * ng2::panel::TextWidth(text, kExitLayout.size);
+    texts.push_back({x, y, std::move(text), shade, kExitLayout.size});
+  };
+  put(kExitLayout.top - 1.4f * kExitLayout.pitch, u"Exit the game?", 1.0f);
+  std::vector<ng2::panel::Row> rows = QuestionRows();
+  for (int i = 0; i < int(rows.size()); i++) {
+    bool lit = i == g_exitQuestion.row;
+    const std::u16string& label = rows[size_t(i)].label;
+    // (the other one lighter than elsewhere: 0.5 is the grass's own shade)
+    put(kExitLayout.top + kExitLayout.pitch * float(i), lit ? u"‹  " + label + u"  ›" : label, lit ? 1.0f : 0.75f);
+  }
+  ng2::overlay::SetPanel(std::move(texts));
+}
+void OpenExitQuestion() {
+  g_exitQuestion = {1};
+  g_exitQuestionUp.store(true, std::memory_order_relaxed);
+  ShowExitQuestion();
+}
+void RunExitQuestion(PPCContext& ctx, uint8_t* base) {
+  using ng2::panel::Action;
+  // (the buttons as the title menu reads them, with no sound of their own)
+  ng2::panel::Input input = PanelMoves(ctx, base);
+  uint32_t pressed = ng2::guest::Load32(kPadPressed + *ng2::guest::Virtual(kPlayerPad) * 0x44);
+  input.back = (pressed & kBackButtons) != 0;
+  input.confirm = (pressed & kConfirmButtons) != 0;
+  Action action = ng2::panel::Run(g_exitQuestion, QuestionRows(), input, kExitLayout);
+  if (action == Action::kMoved) {
+    PlaySound(ctx, base, 17);
+  } else if (action == Action::kConfirm && g_exitQuestion.row == 0) {
+    PlaySound(ctx, base, 15);
+    ExitGame();
+  } else if (action == Action::kConfirm || action == Action::kLeave) {
+    PlaySound(ctx, base, 16);
+    g_exitQuestionUp.store(false, std::memory_order_relaxed);
+    ng2::overlay::SetPanel({});
+    return;
+  }
+  ShowExitQuestion();
+}
+
+namespace {
 
 // The page's input for a frame; true when Back leaves it.
 bool RunPanel(PPCContext& ctx, uint8_t* base, const Page& page, const ng2::panel::Layout& layout) {
