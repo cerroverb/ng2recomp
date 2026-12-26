@@ -58,7 +58,7 @@ fi
         libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev \
         wayland-protocols libdecor-0-dev libegl-dev libgbm-dev libdrm-dev libvulkan-dev \
         libpulse-dev libpipewire-0.3-dev libasound2-dev libdbus-1-dev libudev-dev \
-        libusb-1.0-0-dev >"$logs/sysroot-packages.txt"
+        libusb-1.0-0-dev zlib1g-dev libcurl4-gnutls-dev >"$logs/sysroot-packages.txt"
 
 # The SDK for aarch64, brought up to date every time (cheap when nothing changed).
 if [ ! -f "$sdk/out/build/linux-arm64/build.ninja" ]; then
@@ -109,9 +109,22 @@ llvm-strip -o "$dist/ng2.bin" "$build/ng2"
 install -m 755 "$here/ng2" "$dist/ng2"
 for lib in "$build"/lib*.so*; do cp -P "$lib" "$dist/"; done
 for lib in avformat avcodec avutil swresample swscale; do
-    cp -P "$sysroot/usr/lib/lib$lib.so."* "$dist/"
+    for link in "$sysroot/usr/lib/lib$lib.so."*; do
+        if [ -L "$link" ]; then cp -L "$link" "$dist/"; fi  # (no links in the archive: ng2-updater skips them)
+    done
 done
 cp "$repo/packaging/ng2-pipelines-seed.bin" "$dist/"
+# The updater (updater/updater.c) with an SDL of its own: the SDK's has no renderer. NG2_RELEASE: this release's tag;
+# without it the updater leaves the build alone.
+sdl=$repo/out/build/updater-sdl-arm64
+cmake -S "$sdk/thirdparty/sdl3" -B "$sdl" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" -DCMAKE_BUILD_TYPE=Release \
+    -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST_LIBRARY=OFF -DSDL_AUDIO=OFF -DSDL_CAMERA=OFF \
+    >"$logs/updater-sdl-arm64.log"
+cmake --build "$sdl" -j"$jobs" >>"$logs/updater-sdl-arm64.log"
+(cd "$repo" && clang --target=aarch64-linux-gnu --sysroot="$sysroot" -march=armv8-a -fuse-ld=lld -std=gnu17 -O2 -s -Wall \
+    -DNG2_RELEASE="\"${NG2_RELEASE:-unknown}\"" -I"$sdk/thirdparty/sdl3/include" updater/*.c -o "$dist/ng2-updater" \
+    "$sdl/libSDL3.a" -l:libz.a -lm)
+cp "$repo/updater/LICENSE" "$dist/licenses/LICENSE-updater"
 cp "$repo/LICENSE" "$repo/THIRD_PARTY.md" "$dist/licenses/"
 cp "$ffmpeg_src/LICENSE.md" "$dist/licenses/LICENSE-FFmpeg.md"
 cp "$ffmpeg_src/COPYING.LGPLv2.1" "$dist/licenses/COPYING-FFmpeg.LGPLv2.1"

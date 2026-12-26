@@ -16,7 +16,7 @@ Past breaks and their fixes. The job runs by itself most weeks. These are the ti
 - 2026-12-16. The merge changed upstream's .github/workflows/ci.yml, and GitHub refuses that push from the job's token. The job now keeps this fork's own workflows (46e68b8).
 - Two other failed runs (2026-11-26 and 2026-12-03) were push errors that passed on the next run with no change.
 
-Since every code change of this fork is upstream, the fork's own files are only .github/workflows and this file, so merges of upstream releases should not conflict. The optional Claude Code repair step has never run.
+The fork's own files are .github/workflows, this file and updater/ (ng2-updater, ported from MHGU Recomp's updater), which packaging/aarch64/build.sh builds. Everything else is upstream's, so a merge of an upstream release can only conflict in packaging/aarch64/build.sh. The optional Claude Code repair step has never run.
 
 Merging a conflict by hand. When the job fails with "Merge conflict", clone this repository, check out the release branch named above, run `git fetch https://github.com/gamboozino/ng2recomp.git --tags`, then `git merge <the new upstream tag>`. Resolve the files git lists, keeping both upstream's changes and this fork's platform changes, commit, push the branch, and start the workflow again from the Actions tab (Run workflow). The job sees the tag is already merged and goes on to build and publish.
 

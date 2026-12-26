@@ -183,7 +183,7 @@ jobs:
         shell: bash
         run: |
           cat > "$RUNNER_TEMP/build.sh" <<'EOF'
-          JOBS=$(nproc) packaging/aarch64/build.sh || { tail -n 60 out/logs/*arm64*.log out/logs/ffmpeg*.log; exit 1; }
+          NG2_RELEASE=$UP.$REVISION JOBS=$(nproc) packaging/aarch64/build.sh || { tail -n 60 out/logs/*arm64*.log out/logs/ffmpeg*.log; exit 1; }
           file out/aarch64-dist/ng2.bin | grep -q 'ARM aarch64' || { echo "::error::ng2.bin is not an aarch64 program"; exit 1; }
           mkdir -p "$RUNNER_TEMP/dist"
           rm -rf "$RUNNER_TEMP/dist/NinjaGaiden2-arm64"  # (build.sh runs again after a repair)
@@ -251,7 +251,7 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<EOF
           Ninja Gaiden II Recompiled $UP for 64-bit ARM Linux, built from upstream $UPSTREAM $UP.
 
-          Unpack it, put your extracted game in NinjaGaiden2-arm64/game_files with Title Update 3's default.xexp next to default.xex, DLC in game_files/dlc, and run ng2. No game data is included. Needs glibc 2.38+ and Vulkan 1.3.
+          Unpack it, put your extracted game in NinjaGaiden2-arm64/game_files with Title Update 3's default.xexp next to default.xex, DLC in game_files/dlc, and run ng2. Run ng2-updater instead to be asked about new releases before the game starts (--update-auto installs them without asking). No game data is included. Needs glibc 2.38+ and Vulkan 1.3.
           EOF
           gh release create "$tag" "$file" --verify-tag --title "Ninja Gaiden II Recompiled $tag for 64-bit ARM Linux" \
             --notes-file "$RUNNER_TEMP/notes.md" $([ "$DRAFT" = true ] && echo --draft)
