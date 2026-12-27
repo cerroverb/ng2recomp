@@ -56,6 +56,7 @@
 #include "aspect.h"
 #include "gpu/guest.h"
 #include "menu_mouse.h"
+#include "recomp_i18n.h"
 
 // A controller binding as rebind.h has it: -1 none, 0-9 a button (A, B, X,
 // Y, LB, RB, LT, RT, L3, R3), 0x100 | first << 4 | second two together.
@@ -289,8 +290,6 @@ void ApplyKeys() {
       "keybind_right_shoulder", "keybind_left_trigger", "keybind_right_trigger",
       "keybind_lstick_press", "keybind_rstick_press"};
   std::string lists[kButtons];
-  AddKeys(lists[0], "Return");  // the menus' Confirm and Back
-  AddKeys(lists[1], "Backspace");
   for (int a = 0; a < kActions; a++) {
     auto keys = Keys(a);
     if (kTable[a].button) {
@@ -308,6 +307,10 @@ void ApplyKeys() {
       }
     }
   }
+  // Kept after the actions' keys (matching controls.cpp) so FirstKey() still
+  // names the player's Jump / Projectile key on scrolls and prompts (#238).
+  AddKeys(lists[0], "Return");  // the menus' Confirm and Back
+  AddKeys(lists[1], "Backspace");
   for (uint32_t i = 0; i < 8; i++) {
     rex::cvar::SetFlagByName(kButtonBinds[i], lists[i]);
   }
@@ -414,8 +417,9 @@ CaptureListener g_listener;
 
 }  // namespace
 
-const char16_t* Name(int action) {
-  return kTable[action].name;
+std::u16string_view Name(int action) {
+  std::string key = std::string("controls.") + kTable[action].key;
+  return ng2::i18n::Tr(key, kTable[action].name);
 }
 std::string Key(int action, int slot) {
   return Keys(action)[slot & 1];
