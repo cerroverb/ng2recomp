@@ -41,7 +41,8 @@ each defaults to the game's own behaviour.
   always filtered); Show FPS; Button Prompts (Auto follows the device in use; Xbox, PlayStation,
   Nintendo, Keyboard); Mouse Sensitivity (0.25 to 8); Achievement Notifications; Menu Language
   (only with a mod that translates these settings; Auto follows the game's language)
-- **Extras**: Skip Intro; Skip Cutscenes (any, watched or not); Skip Death Screen (straight to the
+- **Extras**: Skip Intro; Allow Skipping Cutscenes (any, watched or
+  not); Auto Skip Cutscenes (by themselves); Skip Death Screen (straight to the
   game over menu); Auto Chapter Screen (chapter cards and mission briefings go on by themselves);
   More Blood (twice the blood sprays and stains)
 - **Gameplay**: Input Latency (Original, the default: each frame shown after the game's wait for the vblank,
@@ -59,7 +60,7 @@ each defaults to the game's own behaviour.
   Controls brings everything back. A key or button given to an action leaves the one that had it.
   The sticks' clicks (L3, R3), which the game leaves unused, can be given to an action too. The
   sticks, the d-pad, START and BACK stay the controller's, and the menus keep A and B (Return
-  and Backspace on the keyboard). The game's own prompts show the buttons chosen.
+  and Escape on the keyboard). The game's own prompts show the buttons chosen.
 
 The game's own Options (camera, controller, sound, screen) are where they always were.
 
